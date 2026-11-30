@@ -22,3 +22,5 @@ keystore.properties
 .externalNativeBuild
 .cxx
 local.properties
+# Скиллы Cline: локальные инструкции агента, в репозиторий не коммитим.
+/.cline/skills/
