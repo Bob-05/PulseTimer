@@ -4,9 +4,15 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,8 +20,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,15 +41,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -62,17 +75,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -126,6 +143,39 @@ private const val INTERVAL_FADE_OUT_MILLIS = 150
  * ничего не ломает.
  */
 private const val INTERVAL_COPY_SCROLL_TIMEOUT_MILLIS = 1_000L
+
+/**
+ * Минимальная высота свёрнутой строки интервала.
+ *
+ * 64 dp — плотная строка списка: название, длительность и метки наличия фона
+ * помещаются в одну строку, а тап-зона заметно больше 48 dp. Раньше карточка
+ * занимала около 300 dp, и десять интервалов растягивались на три экрана.
+ */
+private val INTERVAL_ROW_MIN_HEIGHT = 64.dp
+
+/**
+ * Ширина акцентной полоски интервала.
+ *
+ * Цвет интервала показываем полоской, а не градиентом на полкарточки: полоска
+ * читается и в OLED-теме, где тени и «свечение» не видны, и не спорит с текстом.
+ */
+private val INTERVAL_ACCENT_STRIPE_WIDTH = 4.dp
+
+/**
+ * Место под ручку перетаскивания справа в строке.
+ *
+ * Сама ручка появится на шаге E4; слот держим уже сейчас, чтобы ширина строки
+ * не «прыгнула» и соседние элементы не переехали на следующем шаге.
+ */
+private val INTERVAL_DRAG_HAND_SLOT_WIDTH = 48.dp
+
+/**
+ * Длительность поворота шеврона раскрытия.
+ *
+ * 180 мс — motion дизайн-системы для смены состояния: дольше выглядело бы
+ * «задумчиво», короче — как рывок.
+ */
+private const val INTERVAL_CHEVRON_ROTATION_MILLIS = 180
 
 /**
  * Минимальная высота строки-пресета в диалоге добавления интервала.
@@ -352,6 +402,18 @@ fun EditorScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingInterval by remember { mutableStateOf<IntervalEntity?>(null) }
     val intervalsListState = rememberLazyListState()
+
+    // Раскрытые карточки — множество id на уровне экрана: раскрыть можно
+    // несколько подряд (например, сравнить фон двух интервалов), а состояние
+    // принадлежит экрану, а не элементу ленты. `listSaver` нужен потому, что
+    // Set не умеет сохраняться в Bundle сам по себе; без него поворот экрана
+    // закрывал бы все раскрытые карточки.
+    var expandedIntervalIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { ids -> ids.toList() },
+            restore = { saved -> saved.toSet() }
+        )
+    ) { mutableStateOf(emptySet<Long>()) }
 
     /**
      * Прокрутка к свежей копии — best-effort и никак не связана с видимостью.
@@ -636,6 +698,14 @@ fun EditorScreen(
                         interval = interval,
                         canMoveUp = index > 0,
                         canMoveDown = index < intervals.lastIndex,
+                        expanded = expandedIntervalIds.contains(interval.id),
+                        onToggleExpanded = {
+                            expandedIntervalIds = if (interval.id in expandedIntervalIds) {
+                                expandedIntervalIds - interval.id
+                            } else {
+                                expandedIntervalIds + interval.id
+                            }
+                        },
                         actionsModifier = actionsTutorialTarget,
                         onEdit = { editingInterval = interval },
                         onDuplicate = {
@@ -710,11 +780,26 @@ fun EditorScreen(
     }
 }
 
+/**
+ * Свёрнутая карточка интервала: одна строка высотой [INTERVAL_ROW_MIN_HEIGHT].
+ *
+ * В тренировке постоянно нужны только название и длительность, а выбор фона,
+ * видео и мелодии — редкий сценарий. Поэтому настройки и действия спрятаны
+ * в раскрывающуюся часть: десять интервалов занимают два экрана вместо трёх.
+ * Единственный акцент — полоска [INTERVAL_ACCENT_STRIPE_WIDTH] слева: градиент
+ * на 96 dp и радиальный кружок занимали четверть карточки ради декора
+ * и уводили внимание от цифр времени.
+ *
+ * [actionsModifier] несёт цель обучения `EDITOR_INTERVAL_ACTIONS` и висит на
+ * кнопке `⋮`: тур подсвечивает меню действий, а не всю строку.
+ */
 @Composable
 fun IntervalItem(
     interval: IntervalEntity,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
@@ -728,171 +813,312 @@ fun IntervalItem(
     modifier: Modifier = Modifier
 ) {
     val accent = parseColor(interval.colorHex)
-    val surface = MaterialTheme.colorScheme.surface
-    val shape = RoundedCornerShape(22.dp)
+    val shape = MaterialTheme.shapes.medium
+    var menuExpanded by remember { mutableStateOf(false) }
+    // Шеврон поворачиваем, а не подменяем иконку: поворот читается как «та же
+    // кнопка в другом состоянии», подмена — как новая кнопка в другом месте.
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = INTERVAL_CHEVRON_ROTATION_MILLIS),
+        label = "interval_chevron_rotation"
+    )
 
     // ⚠️ Без Card и без shadow: Material 3 Card рисует резкую spot-shadow,
     // которая на Android 12+ оставляет прямоугольный «хвост» под скруглённой формой.
-    // Используем Box + clip + background + border — визуально то же, но без артефактов.
-    Box(
+    // Column + clip + background + border — визуально то же, но без артефактов.
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(surface)
+            .background(MaterialTheme.colorScheme.surface)
             .border(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 shape = shape
             )
     ) {
-        // ✅ Градиент только в верхней части карточки (за заголовком),
-        // фиксированной высоты. Под кнопками — плоский surface.
-        Box(
+        // Вся строка — тап-зона раскрытия: попасть в неё проще, чем в шеврон
+        // 24 dp, а шеврон остаётся отдельной кнопкой для тех, кто ищет видимый
+        // переключатель (и для TalkBack — со своим описанием действия).
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(96.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.30f),
-                            accent.copy(alpha = 0.10f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
-        // Акцентная полоска слева
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .width(6.dp)
-                .height(72.dp)
-                .background(accent, RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .heightIn(min = INTERVAL_ROW_MIN_HEIGHT)
+                // IntrinsicSize.Min нужен полоске: без него `fillMaxHeight`
+                // внутри LazyColumn растянул бы её на высоту всего вьюпорта.
+                .height(IntrinsicSize.Min)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "Свернуть настройки" else "Развернуть настройки",
+                    onClick = onToggleExpanded
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Строка с названием и действиями интервала — цель обучения:
-            // отдельный modifier, чтобы подсветка охватывала только её.
-            Row(
-                modifier = Modifier.then(actionsModifier),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .width(INTERVAL_ACCENT_STRIPE_WIDTH)
+                    .fillMaxHeight()
+                    .background(accent)
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    interval.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    // Неразрывный пробел: «20 с» не должно разрываться на две
+                    // строки на узких экранах и при крупном масштабе шрифта.
+                    "${interval.durationSeconds}\u00A0с",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IntervalPresenceMarks(
+                interval = interval,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.then(actionsModifier)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(accent, accent.copy(alpha = 0.55f))
-                            ),
-                            CircleShape
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "Действия с интервалом"
+                )
+            }
+            // Меню — Popup, в разметке строки он не участвует, поэтому
+            // его ширина не влияет на размеры карточки.
+            IntervalActionsMenu(
+                expanded = menuExpanded,
+                onDismiss = { menuExpanded = false },
+                canMoveUp = canMoveUp,
+                canMoveDown = canMoveDown,
+                onEdit = onEdit,
+                onDuplicate = onDuplicate,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onDelete = onDelete
+            )
+            IconButton(onClick = onToggleExpanded) {
+                Icon(
+                    imageVector = Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) {
+                        "Свернуть настройки"
+                    } else {
+                        "Развернуть настройки"
+                    },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+            // Слот ручки перетаскивания: сама ручка появится на шаге E4. Место
+            // держим заранее, чтобы ширина строки не «прыгнула» на следующем шаге.
+            Spacer(modifier = Modifier.width(INTERVAL_DRAG_HAND_SLOT_WIDTH))
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            // Раскрытие — расширение по вертикали от верхнего края плюс
+            // короткий fade: строка читается как деталь, выехавшая из неё,
+            // а соседние карточки сдвигает `animateItem` списка.
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = tween(durationMillis = INTERVAL_FADE_IN_MILLIS)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(animationSpec = tween(durationMillis = INTERVAL_FADE_OUT_MILLIS))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPickImage,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (interval.backgroundType == "CUSTOM_IMAGE")
+                            "Заменить изображение"
+                        else "Выбрать изображение"
+                    )
+                }
+                if (interval.backgroundType == "CUSTOM_IMAGE") {
+                    TextButton(
+                        onClick = { onUpdate(interval.copy(backgroundType = "COLOR", backgroundValue = "")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Сбросить изображение") }
+                }
+                OutlinedButton(
+                    onClick = onPickVideo,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (interval.backgroundType == "VIDEO")
+                            "Заменить видеофон"
+                        else "Выбрать видеофон"
+                    )
+                }
+                if (interval.backgroundType == "VIDEO") {
+                    TextButton(
+                        onClick = { onUpdate(interval.copy(backgroundType = "COLOR", backgroundValue = "")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Сбросить видеофон") }
+                }
+                OutlinedButton(
+                    onClick = onPickAudio,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (interval.audioUri == null) "Добавить мелодию" else "Заменить мелодию"
+                    )
+                }
+                if (interval.audioUri != null) {
+                    TextButton(
+                        onClick = { onUpdate(interval.copy(audioUri = null)) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Удалить мелодию") }
+                }
+                // Действия доступны и здесь: раскрывший настройки пользователь
+                // не должен возвращаться к меню `⋮` ради копии.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDuplicate,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Дублировать") }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
                         )
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        interval.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "${interval.durationSeconds} сек",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    ) { Text("Удалить") }
                 }
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Изменить интервал")
-                }
-                IconButton(onClick = onDuplicate) {
-                    Icon(
-                        Icons.Default.ContentCopy,
-                        contentDescription = "Дублировать интервал"
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "Удалить интервал",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Порядок",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                    Icon(
-                        Icons.Default.KeyboardArrowUp,
-                        contentDescription = "Переместить интервал выше"
-                    )
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Переместить интервал ниже"
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = onPickImage,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    if (interval.backgroundType == "CUSTOM_IMAGE")
-                        "Заменить изображение"
-                    else "Выбрать изображение"
-                )
-            }
-            if (interval.backgroundType == "CUSTOM_IMAGE") {
-                TextButton(
-                    onClick = { onUpdate(interval.copy(backgroundType = "COLOR", backgroundValue = "")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Сбросить изображение") }
-            }
-            OutlinedButton(
-                onClick = onPickVideo,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    if (interval.backgroundType == "VIDEO")
-                        "Заменить видеофон"
-                    else "Выбрать видеофон"
-                )
-            }
-            if (interval.backgroundType == "VIDEO") {
-                TextButton(
-                    onClick = { onUpdate(interval.copy(backgroundType = "COLOR", backgroundValue = "")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Сбросить видеофон") }
-            }
-            OutlinedButton(
-                onClick = onPickAudio,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    if (interval.audioUri == null) "Добавить мелодию" else "Заменить мелодию"
-                )
-            }
-            if (interval.audioUri != null) {
-                TextButton(
-                    onClick = { onUpdate(interval.copy(audioUri = null)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Удалить мелодию") }
             }
         }
+    }
+}
+
+/**
+ * Метки того, что у интервала уже задано: фон-картинка, видеофон, мелодия.
+ *
+ * Без них про фон и мелодию не узнать, пока не раскроешь настройки. Иконки
+ * маленькие (16 dp) и по форме декоративные, но несут смысл, поэтому у каждой
+ * есть `contentDescription` — TalkBack читает их как текст, а не пропускает.
+ * Если ничего не задано, composable не рисует ничего и не занимает ширину:
+ * пустой отступ справа от названия выглядел бы как сбитая разметка.
+ */
+@Composable
+private fun IntervalPresenceMarks(
+    interval: IntervalEntity,
+    modifier: Modifier = Modifier
+) {
+    val hasImageBackground = interval.backgroundType == "CUSTOM_IMAGE"
+    val hasVideoBackground = interval.backgroundType == "VIDEO"
+    val hasAudio = interval.audioUri != null
+    if (!hasImageBackground && !hasVideoBackground && !hasAudio) return
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (hasImageBackground) {
+            IntervalPresenceMark(Icons.Default.Image, "Фон: изображение")
+        }
+        if (hasVideoBackground) {
+            IntervalPresenceMark(Icons.Default.Movie, "Фон: видео")
+        }
+        if (hasAudio) {
+            IntervalPresenceMark(Icons.Default.MusicNote, "Есть мелодия")
+        }
+    }
+}
+
+/** Одна иконка-метка: цвет берём из схемы, чтобы метка не спорила с акцентом. */
+@Composable
+private fun IntervalPresenceMark(imageVector: ImageVector, contentDescription: String) {
+    Icon(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(16.dp)
+    )
+}
+
+/**
+ * Меню `⋮` свёрнутой строки: действия, ради которых не нужно раскрывать настройки.
+ *
+ * Перестановка осталась здесь, хотя стрелки из строки убраны: перетаскивание
+ * ручкой (шаг E4) недоступно экранному диктору, поэтому TalkBack ходит этим путём.
+ * Каждый пункт сам закрывает меню — иначе оно осталось бы висеть поверх
+ * открывшегося диалога правки.
+ */
+@Composable
+private fun IntervalActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Изменить") },
+            onClick = {
+                onDismiss()
+                onEdit()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Дублировать") },
+            onClick = {
+                onDismiss()
+                onDuplicate()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Переместить выше") },
+            onClick = {
+                onDismiss()
+                onMoveUp()
+            },
+            enabled = canMoveUp
+        )
+        DropdownMenuItem(
+            text = { Text("Переместить ниже") },
+            onClick = {
+                onDismiss()
+                onMoveDown()
+            },
+            enabled = canMoveDown
+        )
+        DropdownMenuItem(
+            text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+            onClick = {
+                onDismiss()
+                onDelete()
+            }
+        )
     }
 }
 
