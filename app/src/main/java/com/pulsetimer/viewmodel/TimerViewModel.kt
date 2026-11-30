@@ -11,6 +11,7 @@ import com.pulsetimer.data.entity.SessionIntervalLogEntity
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.service.TimerService
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,14 +21,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-/**
- * Суффикс имени копии интервала. Вынесен в константу, потому что то же значение
- * участвует в «откате» уже добавленного суффикса при повторном дублировании.
- */
-private const val DUPLICATE_SUFFIX = " (копия)"
 
 class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -84,30 +80,19 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     val recentlyAddedTemplateId: StateFlow<Long?> = _recentlyAddedTemplateId.asStateFlow()
 
     /**
-     * ID интервала, который пользователь только что продублировал.
+     * Одноразовые запросы «прокрути ленту к копии интервала».
      *
-     * Редактор использует это значение, чтобы дождаться появления копии в
-     * скомпонованном списке, при необходимости прокрутить ленту к ней и только
-     * затем проиграть анимацию появления. Без такого сигнала карточка,
-     * оказавшаяся за пределами экрана, «выросла» бы незаметно.
+     * Здесь передаётся команда, а не состояние, поэтому канал, а не `StateFlow`:
+     * значение доставляется ровно одному активному коллектору и не проигрывается
+     * заново при возврате в редактор, иначе лента прыгала бы к давно созданной
+     * копии после каждого захода на экран.
      */
-    private val _recentlyDuplicatedIntervalId = MutableStateFlow<Long?>(null)
-    val recentlyDuplicatedIntervalId: StateFlow<Long?> = _recentlyDuplicatedIntervalId.asStateFlow()
+    private val duplicatedIntervalIds = Channel<Long>(Channel.BUFFERED)
+    val duplicatedIntervalCommands: Flow<Long> = duplicatedIntervalIds.receiveAsFlow()
 
     fun selectTemplate(id: Long) { selectedTemplateId.value = id }
 
     fun clearSelectedTemplate() { selectedTemplateId.value = null }
-
-    /**
-     * Сброс флага после проигрывания анимации появления копии.
-     * Принимает id, чтобы карточка, чья анимация завершилась с задержкой, не
-     * сбрасывала флаг уже другой (только что продублированной) карточки.
-     */
-    fun clearRecentlyDuplicatedInterval(id: Long) {
-        if (_recentlyDuplicatedIntervalId.value == id) {
-            _recentlyDuplicatedIntervalId.value = null
-        }
-    }
 
     /**
      * Проверяет, есть ли у шаблона интервалы, до запуска сервиса.
@@ -223,31 +208,30 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Дублирование интервала внутри той же тренировки.
      *
-     * Копия встаёт строго под оригиналом и получает имя с суффиксом «(копия)»;
-     * перед добавлением суффикса он снимается, иначе дубликат дубликата
-     * превращался бы в «X (копия) (копия) (копия)». Копируются все настройки:
-     * длительность, цвет, фон и мелодия.
+     * Копия встаёт строго под оригиналом и называется так же, как источник:
+     * имя не меняется, поэтому при повторном дублировании названия не
+     * разрастаются и лента не заполняется однотипными приписками. Копируются
+     * все настройки: длительность, цвет, фон и мелодия.
      *
      * Вставка копии и сдвиг порядковых номеров выполняются одной транзакцией
      * ([TimerDao.insertIntervalCopy]): лента не успевает показать промежуточное
      * состояние, а копия не может «перескочить» через следующий интервал.
      *
-     * Id копии публикуется в [recentlyDuplicatedIntervalId] — редактор ждёт
-     * появления карточки в списке, при необходимости прокручивает к ней ленту
-     * и только затем проигрывает анимацию появления.
+     * Id копии отправляется одноразовым сигналом [duplicatedIntervalCommands]:
+     * редактор по нему best-effort прокручивает ленту. Видимость карточки от
+     * сигнала не зависит — появление рисует `Modifier.animateItem`, поэтому
+     * потерянная команда не оставит копию скрытой.
      */
     fun duplicateInterval(templateId: Long, intervalId: Long) {
         viewModelScope.launch {
             val source = dao.getIntervalsByTemplateId(templateId).first()
                 .firstOrNull { it.id == intervalId } ?: return@launch
 
-            val copyId = dao.insertIntervalCopy(
-                source.copy(
-                    name = source.name.removeSuffix(DUPLICATE_SUFFIX) + DUPLICATE_SUFFIX
-                )
-            )
+            // Имя не меняется: копия выглядит так же, как источник, и не
+            // плодит суффиксы при повторном дублировании.
+            val copyId = dao.insertIntervalCopy(source)
             if (copyId > 0L) {
-                _recentlyDuplicatedIntervalId.value = copyId
+                duplicatedIntervalIds.send(copyId)
             }
         }
     }

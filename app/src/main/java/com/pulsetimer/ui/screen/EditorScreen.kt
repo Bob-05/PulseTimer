@@ -4,7 +4,6 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -58,7 +57,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,13 +86,9 @@ import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.viewmodel.TimerViewModel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Позиция карточки параметров тренировки в ленте редактора: она стоит первой.
@@ -112,19 +105,24 @@ private const val EDITOR_TEMPLATE_ITEM_INDEX = 0
 private const val EDITOR_FIRST_INTERVAL_ITEM_INDEX = 2
 
 /**
- * Пауза между появлением копии в списке и прокруткой к ней.
+ * Длительности появления и ухода карточки интервала в ленте.
  *
- * За это время Compose успевает выполнить measure/layout новой карточки: без
- * паузы `animateScrollToItem` стартовал бы по устаревшим координатам ленты.
+ * 180 / 150 мс — motion дизайн-системы: вход длиннее выхода. Значения задают
+ * только анимацию списка и не влияют на видимость: после проявления карточки
+ * альфой никто не управляет, поэтому она не может «застрять» полупрозрачной.
  */
-private const val INTERVAL_COPY_LAYOUT_DELAY_MILLIS = 50L
+private const val INTERVAL_FADE_IN_MILLIS = 180
+private const val INTERVAL_FADE_OUT_MILLIS = 150
 
 /**
- * Длительность проявления прозрачности копии. Масштаб доводится пружиной, а
- * прозрачность — этим tween: фиксированное время гарантирует, что карточка
- * станет полностью видимой, даже если пружина «догоняет» дольше.
+ * Предел ожидания копии в списке перед прокруткой к ней.
+ *
+ * Команда «прокрути к копии» приходит раньше, чем лента перекомпонуется, но
+ * копию могли успеть удалить. Без ограничения сбор индекса висел бы до
+ * следующего дублирования; прокрутка здесь best-effort, так что таймаут
+ * ничего не ломает.
  */
-private const val INTERVAL_COPY_FADE_MILLIS = 320
+private const val INTERVAL_COPY_SCROLL_TIMEOUT_MILLIS = 1_000L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -160,12 +158,6 @@ fun EditorScreen(
     val latestDescription = rememberUpdatedState(description)
     val latestInitialized = rememberUpdatedState(initialized)
 
-    // ID только что продублированного интервала читается и в DisposableEffect
-    // (снятие флага при уходе с экрана), поэтому объявлен до него.
-    val recentlyDuplicatedIntervalId by
-        viewModel.recentlyDuplicatedIntervalId.collectAsStateWithLifecycle()
-    val latestDuplicatedIntervalId = rememberUpdatedState(recentlyDuplicatedIntervalId)
-
     LaunchedEffect(templateId) {
         viewModel.selectTemplate(templateId)
     }
@@ -194,9 +186,6 @@ fun EditorScreen(
                     latestDescription.value
                 )
             }
-            // Уход с экрана до того, как копия дошла до анимации, снимает флаг:
-            // иначе следующий заход в редактор прокрутил бы ленту к старой копии.
-            latestDuplicatedIntervalId.value?.let(viewModel::clearRecentlyDuplicatedInterval)
         }
     }
 
@@ -316,40 +305,32 @@ fun EditorScreen(
     val intervalsListState = rememberLazyListState()
 
     /**
-     * ID копии, к которой лента уже прокручена и которую можно анимировать.
+     * Прокрутка к свежей копии — best-effort и никак не связана с видимостью.
      *
-     * Пока значение `null`, «только что продублированная» карточка остаётся
-     * невидимой (см. инициализацию `Animatable` ниже). Так анимация появления
-     * не проигрывается, пока список ещё не долистался до копии.
-     */
-    var readyToAnimateIntervalId by remember { mutableStateOf<Long?>(null) }
-
-    /**
-     * Последовательная оркестрация: дождаться копии в СКОМПОНОВАННОМ списке →
-     * дать ленте measure/layout → прокрутить к ней → разрешить анимацию.
+     * Раньше сигнал о копии был гейтом отображения: отменённая прокрутка,
+     * пропуск скролла во время обучения или два быстрых дублирования подряд
+     * оставляли карточку в базе с `alpha = 0`. Теперь появление и сдвиг рисует
+     * `animateItem`, а команда лишь доводит ленту до копии: её отмена или ошибка
+     * ничего не ломает.
      *
-     * Скролл пропускается, когда обучение уже само ведёт ленту: два
-     * одновременных `animateScrollToItem` подрались бы за состояние списка.
+     * Пока идёт обучение, ленту ведёт тур: два `animateScrollToItem` подрались бы
+     * за состояние списка.
      */
-    LaunchedEffect(Unit) {
-        viewModel.recentlyDuplicatedIntervalId
-            .filterNotNull()
-            .collect { copyId ->
-                // Ждём именно composed-состояние: значение StateFlow обновляется
-                // раньше, чем UI перекомпонуется, и scroll-вызов ушёл бы в no-op
-                // по устаревшим координатам.
-                val index = snapshotFlow { intervals.indexOfFirst { it.id == copyId } }
-                    .filter { it >= 0 }
-                    .first()
-
-                if (!tutorial.isRunning) {
-                    // Даём Compose measure/layout, чтобы копия получила размеры и
-                    // прокрутка не прыгнула мимо неё.
-                    delay(INTERVAL_COPY_LAYOUT_DELAY_MILLIS)
-                    intervalsListState.animateScrollToItem(index)
-                }
-                readyToAnimateIntervalId = copyId
-            }
+    LaunchedEffect(intervalsListState, tutorial) {
+        viewModel.duplicatedIntervalCommands.collect { copyId ->
+            if (tutorial.isRunning) return@collect
+            // Индекс ждём в скомпонованном списке: значение из базы приходит
+            // раньше, чем Compose перекомпонуется, и прокрутка ушла бы в no-op
+            // по устаревшим координатам.
+            val index = withTimeoutOrNull(INTERVAL_COPY_SCROLL_TIMEOUT_MILLIS) {
+                snapshotFlow { intervals.indexOfFirst { it.id == copyId } }
+                    .first { it >= 0 }
+            } ?: return@collect
+            // Отмену прокрутки (ленту перехватил тур или следующая команда) и её
+            // ошибки намеренно не пробрасываем: отображение от этого не зависит,
+            // а собственную отмену эффекта пробросит следующий `collect`.
+            runCatching { intervalsListState.animateScrollToItem(index) }
+        }
     }
 
     // Обучение само прокручивает ленту редактора: карточка интервала может
@@ -583,65 +564,6 @@ fun EditorScreen(
                 }
             } else {
                 itemsIndexed(intervals, key = { _, interval -> interval.id }) { index, interval ->
-                    // Читается ТОЛЬКО внутри graphicsLayer {} — layout/draw-phase,
-                    // не composition. Ре-композиции при скролле нет.
-                    val itemDistance by remember(interval.id, intervalsListState) {
-                        derivedStateOf {
-                            val layout = intervalsListState.layoutInfo
-                            val item = layout.visibleItemsInfo.firstOrNull { it.key == interval.id }
-                            if (item == null) {
-                                1f
-                            } else {
-                                val center = item.offset + item.size / 2f
-                                val viewportCenter =
-                                    (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
-                                ((center - viewportCenter) / layout.viewportSize.height.coerceAtLeast(1))
-                                    .absoluteValue
-                                    .coerceIn(0f, 1f)
-                            }
-                        }
-                    }
-                    // Флаг «только что продублированный» фиксируем на момент
-                    // первой композиции карточки: если бы читали значение flow-а
-                    // на каждой рекомпозиции, сброс флага после анимации заставил
-                    // бы карточку переинициализировать Animatable и «мигнуть».
-                    val isNewlyDuplicated = remember(interval.id) {
-                        recentlyDuplicatedIntervalId == interval.id
-                    }
-                    val entryScale = remember(interval.id) {
-                        Animatable(if (isNewlyDuplicated) 0.88f else 1f)
-                    }
-                    val entryAlpha = remember(interval.id) {
-                        Animatable(if (isNewlyDuplicated) 0f else 1f)
-                    }
-
-                    // Ждём сигнала readyToAnimateIntervalId == interval.id — он
-                    // приходит уже ПОСЛЕ прокрутки ленты к копии. snapshotFlow.first
-                    // не отменяет эффект при изменении сигнала для другой карточки,
-                    // поэтому быстрое двойное дублирование отработает корректно.
-                    LaunchedEffect(interval.id) {
-                        if (!isNewlyDuplicated) return@LaunchedEffect
-                        snapshotFlow { readyToAnimateIntervalId }
-                            .first { it == interval.id }
-                        coroutineScope {
-                            launch {
-                                entryScale.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                )
-                            }
-                            launch {
-                                entryAlpha.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = tween(durationMillis = INTERVAL_COPY_FADE_MILLIS)
-                                )
-                            }
-                        }
-                        viewModel.clearRecentlyDuplicatedInterval(interval.id)
-                    }
                     // Цели обучения ставим только на первую карточку: у остальных
                     // координаты перетирали бы подсветку друг друга.
                     val cardTutorialTarget = if (index == 0) {
@@ -691,16 +613,18 @@ fun EditorScreen(
                             intervalAudioPicker.launch(arrayOf("audio/*"))
                         },
                         modifier = Modifier
-                            .animateItem()
+                            // Появление и сдвиг карточки — целиком на animateItem:
+                            // никакого внешнего сигнала и собственной alpha, поэтому
+                            // карточка не может остаться невидимой.
+                            .animateItem(
+                                fadeInSpec = tween(durationMillis = INTERVAL_FADE_IN_MILLIS),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                fadeOutSpec = tween(durationMillis = INTERVAL_FADE_OUT_MILLIS)
+                            )
                             .then(cardTutorialTarget)
-                            .graphicsLayer {
-                                // Эффект «линзы» по удалённости от центра ленты
-                                // перемножается с анимацией появления копии.
-                                val scale = (1f - itemDistance * 0.08f) * entryScale.value
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = (1f - itemDistance * 0.25f) * entryAlpha.value
-                            }
                     )
                 }
             }
