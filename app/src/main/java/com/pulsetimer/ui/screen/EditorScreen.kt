@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -85,6 +87,7 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.viewmodel.IntervalSpec
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -123,6 +126,52 @@ private const val INTERVAL_FADE_OUT_MILLIS = 150
  * ничего не ломает.
  */
 private const val INTERVAL_COPY_SCROLL_TIMEOUT_MILLIS = 1_000L
+
+/**
+ * Минимальная высота строки-пресета в диалоге добавления интервала.
+ *
+ * 56 dp — нижняя граница шкалы: тап-зона получается заметно больше 48 dp,
+ * поэтому строка читается как элемент списка, а не как строчка текста.
+ */
+private val INTERVAL_PRESET_ROW_MIN_HEIGHT = 56.dp
+
+/**
+ * Пресет добавления интервала: подпись в диалоге и один-два готовых интервала.
+ *
+ * Цвета хранятся hex-строками, как в остальных сущностях: это данные интервала,
+ * а не оформление экрана, поэтому сырые цвета в разметке здесь не нужны —
+ * точку пресета красит существующий [parseColor]. Пресет «Работа + отдых» —
+ * это два интервала, которые добавляются одной транзакцией.
+ */
+private data class IntervalPreset(
+    val title: String,
+    val caption: String,
+    val intervals: List<IntervalSpec>
+) {
+    /** Цвет точки-индикатора: берётся у первого интервала пресета. */
+    val accentHex: String get() = intervals.first().colorHex
+}
+
+private val INTERVAL_PRESETS = listOf(
+    IntervalPreset(
+        title = "Работа 20 с",
+        caption = "Одна фаза работы",
+        intervals = listOf(IntervalSpec(name = "Работа", durationSeconds = 20, colorHex = "#FF3B30"))
+    ),
+    IntervalPreset(
+        title = "Отдых 10 с",
+        caption = "Одна фаза отдыха",
+        intervals = listOf(IntervalSpec(name = "Отдых", durationSeconds = 10, colorHex = "#007AFF"))
+    ),
+    IntervalPreset(
+        title = "Работа + отдых 20 / 10",
+        caption = "Два интервала подряд: работа, затем отдых",
+        intervals = listOf(
+            IntervalSpec(name = "Работа", durationSeconds = 20, colorHex = "#FF3B30"),
+            IntervalSpec(name = "Отдых", durationSeconds = 10, colorHex = "#007AFF")
+        )
+    )
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -635,8 +684,10 @@ fun EditorScreen(
     if (showAddDialog) {
         AddIntervalDialog(
             onDismiss = { showAddDialog = false },
-            onAdd = { name, duration, color ->
-                viewModel.addInterval(templateId, name, duration, color)
+            // Пресет приносит готовый список: «работа + отдых» — это пара,
+            // которая должна появиться одной транзакцией.
+            onAdd = { specs ->
+                viewModel.addIntervals(templateId, specs)
                 showAddDialog = false
             }
         )
@@ -845,16 +896,133 @@ fun IntervalItem(
     }
 }
 
+/**
+ * Диалог добавления интервала: сначала пресеты, затем — при необходимости —
+ * прежняя форма.
+ *
+ * Пресеты закрывают самый частый сценарий («работа / отдых») в один тап и без
+ * ввода с клавиатуры. Пара «работа + отдых» уходит в [TimerViewModel.addIntervals]
+ * одним списком: база вставит её одной транзакцией, поэтому половины пресета
+ * в ленте не бывает.
+ *
+ * Primary-кнопки у диалога нет: выбор варианта сразу закрывает его (экран-хозяин
+ * получает [onAdd] и снимает флаг показа). Осталась только «Отмена», иначе
+ * пришлось бы добавить кнопку, которая ничего не делает.
+ */
 @Composable
 fun AddIntervalDialog(
     onDismiss: () -> Unit,
-    onAdd: (String, Int, String) -> Unit
+    onAdd: (List<IntervalSpec>) -> Unit
 ) {
-    IntervalEditorDialog(
-        interval = null,
-        onDismiss = onDismiss,
-        onSave = onAdd
+    // Форма «своего» интервала — второй шаг того же диалога: отдельный экран
+    // с полями поверх выбора пресета, чтобы не смешивать два состояния.
+    var showCustomForm by remember { mutableStateOf(false) }
+
+    if (showCustomForm) {
+        IntervalEditorDialog(
+            interval = null,
+            // «Отмена» в форме возвращает к списку пресетов: так пользователь
+            // может передумать и выбрать готовый вариант, не открывая диалог заново.
+            onDismiss = { showCustomForm = false },
+            onSave = { name, duration, color ->
+                onAdd(listOf(IntervalSpec(name, duration, color)))
+            }
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новый интервал") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                INTERVAL_PRESETS.forEach { preset ->
+                    IntervalPresetRow(
+                        title = preset.title,
+                        caption = preset.caption,
+                        accent = parseColor(preset.accentHex),
+                        onClick = { onAdd(preset.intervals) }
+                    )
+                }
+                // «Свой интервал» — отдельная строка-действие: отличается от
+                // пресетов не только цветом, но и текстом, поэтому смысл
+                // читается и без цветового зрения.
+                TextButton(
+                    onClick = { showCustomForm = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = INTERVAL_PRESET_ROW_MIN_HEIGHT)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        // Иконка декоративная: подпись «Свой интервал…» рядом уже
+                        // называет действие. Своё описание заставило бы TalkBack
+                        // прочитать название дважды.
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Свой интервал…")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
     )
+}
+
+/**
+ * Строка-пресет в диалоге добавления интервала.
+ *
+ * Вся строка — одна тап-зона высотой не меньше [INTERVAL_PRESET_ROW_MIN_HEIGHT]:
+ * пользователь попадает по ней из любого места, а не только по названию.
+ * Отделяется от соседей границей `outlineVariant`, а не тенью: в OLED-теме
+ * elevation не видна. Цвет точки — единственный акцент, смысл фазы при этом
+ * продублирован названием интервала.
+ */
+@Composable
+private fun IntervalPresetRow(
+    title: String,
+    caption: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = INTERVAL_PRESET_ROW_MIN_HEIGHT)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.medium
+            )
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Добавить интервал",
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(accent, CircleShape)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                caption,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable

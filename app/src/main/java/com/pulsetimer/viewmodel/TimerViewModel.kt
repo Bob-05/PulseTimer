@@ -174,17 +174,37 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Добавление одного интервала: тонкая обёртка над [addIntervals], чтобы у
+     * одиночного и пакетного добавления был один и тот же путь записи.
+     */
     fun addInterval(templateId: Long, name: String, durationSeconds: Int, colorHex: String) {
+        addIntervals(templateId, listOf(IntervalSpec(name, durationSeconds, colorHex)))
+    }
+
+    /**
+     * Пакетное добавление интервалов в конец тренировки.
+     *
+     * Нужно пресетам редактора: «Работа + отдых» — это два интервала, которые
+     * должны появиться вместе. Порядок (`orderIndex`) считает база внутри
+     * транзакции ([TimerDao.appendIntervals]), поэтому здесь не читается
+     * текущий список и нет гонки между двумя быстрыми нажатиями.
+     */
+    fun addIntervals(templateId: Long, specs: List<IntervalSpec>) {
+        if (specs.isEmpty()) return
         viewModelScope.launch {
-            val currentIntervals = dao.getIntervalsByTemplateId(templateId).first()
-            dao.insertInterval(
-                IntervalEntity(
-                    templateId = templateId,
-                    name = name,
-                    durationSeconds = durationSeconds,
-                    colorHex = colorHex,
-                    orderIndex = (currentIntervals.maxOfOrNull { it.orderIndex } ?: -1) + 1
-                )
+            dao.appendIntervals(
+                templateId = templateId,
+                intervals = specs.map { spec ->
+                    IntervalEntity(
+                        templateId = templateId,
+                        name = spec.name,
+                        durationSeconds = spec.durationSeconds,
+                        colorHex = spec.colorHex,
+                        // Номер перезапишет DAO: значение здесь не используется.
+                        orderIndex = 0
+                    )
+                }
             )
         }
     }
@@ -298,3 +318,20 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 }
+
+/**
+ * Описание одного интервала для добавления — без `id` и `orderIndex`.
+ *
+ * Пресеты создают интервал «на лету», и им незачем знать про первичный ключ:
+ * номер в ленте всё равно назначает база. Отдельный тип не даёт случайно
+ * передать в пакетную вставку чужой `id` или уже занятый `orderIndex`.
+ *
+ * @property name название интервала, как его увидит пользователь.
+ * @property durationSeconds длительность в секундах.
+ * @property colorHex цвет в формате `#RRGGBB` — как в остальных сущностях.
+ */
+data class IntervalSpec(
+    val name: String,
+    val durationSeconds: Int,
+    val colorHex: String
+)

@@ -105,6 +105,38 @@ interface TimerDao {
         return copyId
     }
 
+    /**
+     * Следующий свободный номер порядка для интервалов тренировки.
+     *
+     * Номер считает база, а не вызывающий код — как в [nextSortOrder] у
+     * тренировок. Иначе два добавления подряд успели бы прочитать одинаковый
+     * «хвост» списка и получить дубли `orderIndex`.
+     */
+    @Query("SELECT COALESCE(MAX(orderIndex), -1) + 1 FROM intervals WHERE templateId = :templateId")
+    suspend fun nextIntervalOrderIndex(templateId: Long): Int
+
+    /**
+     * Пакетное добавление интервалов в конец ленты — одной транзакцией.
+     *
+     * Пресет «Работа + отдых» создаёт два интервала сразу, и парная вставка
+     * должна быть неделимой: иначе после обрыва пользователь увидел бы
+     * половину пресета. Номера назначаются подряд от текущего максимума,
+     * поэтому пара всегда лежит в конце списка и не пересекается с уже
+     * существующими строками.
+     *
+     * @return id вставленных интервалов в порядке добавления.
+     */
+    @Transaction
+    suspend fun appendIntervals(templateId: Long, intervals: List<IntervalEntity>): List<Long> {
+        if (intervals.isEmpty()) return emptyList()
+        val prepared = prepareAppendedIntervals(
+            intervals = intervals,
+            templateId = templateId,
+            firstOrderIndex = nextIntervalOrderIndex(templateId)
+        )
+        return prepared.map { insertInterval(it) }
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertIntervals(intervals: List<IntervalEntity>)
 
@@ -192,4 +224,25 @@ interface TimerDao {
 
     @Query("SELECT * FROM session_interval_logs ORDER BY sessionLogId DESC, orderIndex ASC")
     fun getAllSessionIntervalLogs(): Flow<List<SessionIntervalLogEntity>>
+}
+
+/**
+ * Готовит новые интервалы к вставке в конец ленты тренировки.
+ *
+ * Функция чистая и стоит вне транзакции: арифметику порядка можно проверить
+ * обычным JVM-тестом, без Room и эмулятора. `id` обнуляется — иначе
+ * `@Insert(REPLACE)` перезаписал бы существующую строку с тем же id, а не
+ * добавил новую; `templateId` проставляется из аргумента, чтобы вызывающий код
+ * не мог случайно создать интервал в чужой тренировке.
+ *
+ * @param intervals интервалы в нужном пользователю порядке («Работа», «Отдых»).
+ * @param firstOrderIndex номер, с которого начинается добавление, —
+ *   `COALESCE(MAX(orderIndex), -1) + 1` (см. [TimerDao.nextIntervalOrderIndex]).
+ */
+internal fun prepareAppendedIntervals(
+    intervals: List<IntervalEntity>,
+    templateId: Long,
+    firstOrderIndex: Int
+): List<IntervalEntity> = intervals.mapIndexed { offset, interval ->
+    interval.copy(id = 0L, templateId = templateId, orderIndex = firstOrderIndex + offset)
 }
