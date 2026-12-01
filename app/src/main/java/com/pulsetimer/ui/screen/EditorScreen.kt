@@ -17,6 +17,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,6 +122,7 @@ import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.EDITOR_INTERVAL_LAYOUT_COMPACT
 import com.pulsetimer.data.EDITOR_INTERVAL_LAYOUT_DETAILED
 import com.pulsetimer.data.entity.IntervalEntity
+import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.ui.tutorial.EDITOR_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.ui.tutorial.TutorialScreenTargets
@@ -254,6 +258,50 @@ internal fun formatEditorDuration(totalSeconds: Int): String {
 internal fun parseEditorDuration(raw: String): Int? =
     raw.filter(Char::isDigit).toIntOrNull()?.takeIf { it in 1..3600 }
 
+@Composable
+fun PulseTimerLogo(modifier: Modifier = Modifier) {
+    val lineColor = MaterialTheme.colorScheme.secondary
+    val stroke = 3.dp
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(modifier = Modifier.size(48.dp, 24.dp)) {
+            val strokePx = stroke.toPx()
+            drawLine(
+                color = lineColor,
+                start = Offset(0f, size.height * 0.65f),
+                end = Offset(size.width * 0.24f, size.height * 0.65f),
+                strokeWidth = strokePx
+            )
+            drawLine(
+                color = lineColor,
+                start = Offset(size.width * 0.24f, size.height * 0.65f),
+                end = Offset(size.width * 0.42f, size.height * 0.18f),
+                strokeWidth = strokePx
+            )
+            drawLine(
+                color = lineColor,
+                start = Offset(size.width * 0.42f, size.height * 0.18f),
+                end = Offset(size.width * 0.58f, size.height * 0.88f),
+                strokeWidth = strokePx
+            )
+            drawLine(
+                color = lineColor,
+                start = Offset(size.width * 0.58f, size.height * 0.88f),
+                end = Offset(size.width, size.height * 0.88f),
+                strokeWidth = strokePx
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Timer",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
 /**
  * Пресет добавления интервала: подпись в диалоге и один-два готовых интервала.
  *
@@ -331,7 +379,8 @@ fun EditorScreen(
     tutorial: TutorialController,
     viewModel: TimerViewModel = viewModel(),
     templateId: Long,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSettings: () -> Unit
 ) {
     val selectedTemplate by viewModel.selectedTemplate.collectAsStateWithLifecycle()
     val intervals by viewModel.selectedTemplateIntervals.collectAsStateWithLifecycle()
@@ -514,7 +563,8 @@ fun EditorScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingInterval by remember { mutableStateOf<IntervalEntity?>(null) }
-    var mainSettingsExpanded by rememberSaveable(templateId) { mutableStateOf(true) }
+    var showGeneralSettings by rememberSaveable(templateId) { mutableStateOf(false) }
+    var mainSettingsExpanded by rememberSaveable(templateId) { mutableStateOf(false) }
     var intervalsExpanded by rememberSaveable(templateId) { mutableStateOf(true) }
     val intervalsListState = rememberLazyListState()
 
@@ -634,7 +684,7 @@ fun EditorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Редактор") },
+                title = { PulseTimerLogo() },
                 navigationIcon = {
                     IconButton(
                         onClick = {
@@ -650,72 +700,30 @@ fun EditorScreen(
                     }
                 },
                 actions = {
-                    // Переключатель раскладки. Подпись называет текущий режим, а не
-                    // действие: `IconToggleButton` сообщает TalkBack «включено /
-                    // выключено», и описание, совпадающее с состоянием, не спорит
-                    // с озвучкой. Тап-зона — 48 dp из `IconButton`.
-                    IconToggleButton(
-                        checked = detailedLayout,
-                        onCheckedChange = { detailed ->
-                            AppSettingsStore.update {
-                                it.copy(
-                                    editorIntervalLayout = if (detailed) {
-                                        EDITOR_INTERVAL_LAYOUT_DETAILED
-                                    } else {
-                                        EDITOR_INTERVAL_LAYOUT_COMPACT
-                                    }
-                                )
-                            }
-                        }
-                    ) {
+                    IconButton(onClick = onSettings) {
                         Icon(
-                            imageVector = if (detailedLayout) {
-                                Icons.Default.ViewAgenda
-                            } else {
-                                Icons.Default.ViewStream
-                            },
-                            contentDescription = if (detailedLayout) "Подробный вид" else "Краткий вид"
+                            Icons.Default.Settings,
+                            contentDescription = "Настройки приложения"
                         )
                     }
                 }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                modifier = Modifier.tutorialTarget(
+                    tutorial.targets,
+                    TutorialTargets.EDITOR_ADD_INTERVAL
+                ),
+                containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Изменения сохраняются автоматически",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { showAddDialog = true },
-                        modifier = Modifier.tutorialTarget(
-                            tutorial.targets,
-                            TutorialTargets.EDITOR_ADD_INTERVAL
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Добавить")
-                    }
-                }
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = "Добавить интервал",
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     ) { padding ->
@@ -746,38 +754,30 @@ fun EditorScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp)
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClickLabel = if (mainSettingsExpanded) {
-                                            "Свернуть основные настройки"
-                                        } else {
-                                            "Развернуть основные настройки"
-                                        },
-                                        onClick = { mainSettingsExpanded = !mainSettingsExpanded }
-                                    )
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "Основные настройки",
-                                        style = MaterialTheme.typography.titleLarge
+                                        template.name.ifBlank { "Без названия" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "${intervals.size} инт. · ${formatEditorDuration(totalDurationSeconds)}",
+                                        template.description.ifBlank { "Без описания" },
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Default.ExpandMore,
-                                    contentDescription = if (mainSettingsExpanded) {
-                                        "Свернуть основные настройки"
-                                    } else {
-                                        "Развернуть основные настройки"
-                                    },
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                IconButton(onClick = { showGeneralSettings = true }) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Настроить тренировку"
+                                    )
+                                }
                             }
                             AnimatedVisibility(
                                 visible = mainSettingsExpanded,
@@ -1104,6 +1104,23 @@ fun EditorScreen(
                 }
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+
+    if (showGeneralSettings) {
+        selectedTemplate?.let { template ->
+            GeneralWorkoutSettingsSheet(
+                template = template,
+                name = name,
+                description = description,
+                onNameChange = { name = it },
+                onDescriptionChange = { description = it },
+                onUpdate = viewModel::updateTemplate,
+                onPickImage = { imagePicker.launch(arrayOf("image/*")) },
+                onPickVideo = { videoPicker.launch(arrayOf("video/*")) },
+                onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                onDismiss = { showGeneralSettings = false }
+            )
         }
     }
 
@@ -1730,6 +1747,110 @@ private fun IntervalActionsMenu(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GeneralWorkoutSettingsSheet(
+    template: TemplateEntity,
+    name: String,
+    description: String,
+    onNameChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onUpdate: (TemplateEntity) -> Unit,
+    onPickImage: () -> Unit,
+    onPickVideo: () -> Unit,
+    onPickAudio: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Основные настройки", style = MaterialTheme.typography.titleLarge)
+            Text("Значок", style = MaterialTheme.typography.titleMedium)
+            WorkoutEmojiPicker(
+                selected = template.iconEmoji,
+                onSelect = { emoji -> onUpdate(template.copy(iconEmoji = emoji)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = onNameChange,
+                label = { Text("Название тренировки") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = description,
+                onValueChange = onDescriptionChange,
+                label = { Text("Описание") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Оформление", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = onPickImage, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (template.backgroundType == "CUSTOM_IMAGE") {
+                        "Заменить изображение"
+                    } else {
+                        "Выбрать изображение"
+                    }
+                )
+            }
+            OutlinedButton(onClick = onPickVideo, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (template.backgroundType == "VIDEO") {
+                        "Заменить видеофон"
+                    } else {
+                        "Выбрать видеофон"
+                    }
+                )
+            }
+            OutlinedButton(onClick = onPickAudio, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (template.audioUri == null) "Добавить мелодию" else "Заменить мелодию"
+                )
+            }
+            Text("Сигнал", style = MaterialTheme.typography.titleMedium)
+            listOf(
+                0 to "Выключена",
+                1 to "Стандартная",
+                2 to "Интенсивная",
+                3 to "Нарастающая"
+            ).forEach { (patternId, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onUpdate(template.copy(vibrationPatternId = patternId)) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = template.vibrationPatternId == patternId,
+                        onClick = { onUpdate(template.copy(vibrationPatternId = patternId)) }
+                    )
+                    Text(label)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Готово") }
+            }
+        }
+    }
+}
+
 /**
  * Диалог добавления интервала: сначала пресеты, затем — при необходимости —
  * прежняя форма.
@@ -1743,6 +1864,7 @@ private fun IntervalActionsMenu(
  * получает [onAdd] и снимает флаг показа). Осталась только «Отмена», иначе
  * пришлось бы добавить кнопку, которая ничего не делает.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddIntervalDialog(
     onDismiss: () -> Unit,
@@ -1765,10 +1887,20 @@ fun AddIntervalDialog(
         return
     }
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Новый интервал") },
-        text = {
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Новый интервал", style = MaterialTheme.typography.titleLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 INTERVAL_PRESETS.forEach { preset ->
                     IntervalPresetRow(
@@ -1799,12 +1931,14 @@ fun AddIntervalDialog(
                     Text("Свой интервал…")
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+            }
         }
-    )
+    }
 }
 
 /**

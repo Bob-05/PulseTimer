@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -77,6 +79,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.entity.TemplateEntity
+import com.pulsetimer.ui.screen.PulseTimerLogo
 import com.pulsetimer.service.TimerService
 import com.pulsetimer.ui.tutorial.STEP_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -275,7 +278,7 @@ private fun MainScreenScaffold(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("PulseTimer") },
+                title = { PulseTimerLogo() },
                 actions = {
                     IconButton(
                         onClick = onSettingsClick,
@@ -316,20 +319,6 @@ private fun MainScreenScaffold(
                 .padding(padding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            OutlinedButton(
-                onClick = { viewModel.addTemplate("Новая тренировка", "Добавьте описание") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
-                    .height(52.dp)
-                    .tutorialTarget(tutorialTargets, TutorialTargets.ADD_TEMPLATE),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Добавить тренировку")
-            }
-
             if (templates.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -484,23 +473,45 @@ private fun MainScreenScaffold(
                 }
 
                 val currentTemplate = templates.getOrNull(pagerState.currentPage)
-                Button(
-                    onClick = { currentTemplate?.let(startTemplate) },
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 32.dp, vertical = 16.dp)
-                        .height(64.dp)
-                        .tutorialTarget(tutorialTargets, TutorialTargets.START),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
+                        .height(64.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "СТАРТ",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Button(
+                        onClick = { currentTemplate?.let(startTemplate) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .tutorialTarget(tutorialTargets, TutorialTargets.START),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text(
+                            text = "СТАРТ",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    FloatingActionButton(
+                        onClick = { viewModel.addTemplate("Новая тренировка", "Добавьте описание") },
+                        modifier = Modifier
+                            .size(64.dp)
+                            .tutorialTarget(tutorialTargets, TutorialTargets.ADD_TEMPLATE),
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Добавить тренировку",
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
             }
         }

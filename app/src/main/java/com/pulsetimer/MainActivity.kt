@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.speech.SpeechEngine
@@ -311,11 +312,12 @@ class MainActivity : ComponentActivity() {
                                 EditorScreen(
                                     tutorial = tutorial,
                                     templateId = templateId,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onSettings = { navController.navigate(Screen.Settings.route) }
                                 )
                             }
 
-                            composable(Screen.Settings.route) {
+                            dialog(Screen.Settings.route) {
                                 SettingsScreen(
                                     tutorial = tutorial,
                                     onBack = { navController.popBackStack() },
