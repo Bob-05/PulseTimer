@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -51,6 +52,8 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +65,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -102,6 +106,8 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.EDITOR_INTERVAL_LAYOUT_COMPACT
+import com.pulsetimer.data.EDITOR_INTERVAL_LAYOUT_DETAILED
 import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.ui.tutorial.EDITOR_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -196,6 +202,26 @@ private val INTERVAL_DRAG_HAND_TOUCH_TARGET = 48.dp
 private const val INTERVAL_CHEVRON_ROTATION_MILLIS = 180
 
 /**
+ * Минимальная высота строки интервала в кратком режиме.
+ *
+ * 48 dp — нижняя граница шкалы и та же высота, что у тап-зон `⋮` и ручки:
+ * краткий вид не должен делать строку тоньше пальца. В подробном режиме
+ * строка выше — [INTERVAL_ROW_MIN_HEIGHT], потому что время стоит второй
+ * строкой под названием.
+ */
+private val INTERVAL_COMPACT_ROW_MIN_HEIGHT = 48.dp
+
+/**
+ * Длительность перехода между режимами списка.
+ *
+ * 180 мс — motion дизайн-системы для смены состояния: строки успевают
+ * прочитаться как «те же карточки в другой раскладке». Пружин здесь нет
+ * специально: сдвиг соседей уже ведёт `animateItem`, вторая пружина на том
+ * же кадре читалась бы как «линза».
+ */
+private const val INTERVAL_LAYOUT_SWITCH_MILLIS = 180
+
+/**
  * Минимальная высота строки-пресета в диалоге добавления интервала.
  *
  * 56 dp — нижняя граница шкалы: тап-зона получается заметно больше 48 dp,
@@ -286,6 +312,12 @@ fun EditorScreen(
     val intervals by viewModel.selectedTemplateIntervals.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    // Режим списка живёт в настройках, а не в состоянии экрана: выбор должен
+    // пережить перезапуск, поэтому единственный источник правды —
+    // `AppSettingsStore`. Сравниваем с константой подробного вида, а не с
+    // «не COMPACT»: неизвестное значение уже нормализовано в хранилище.
+    val detailedLayout = settings.editorIntervalLayout == EDITOR_INTERVAL_LAYOUT_DETAILED
 
     // Обучение по редактору — один раз, при первом открытии тренировки.
     TutorialTrigger(
@@ -584,6 +616,35 @@ fun EditorScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                     }
+                },
+                actions = {
+                    // Переключатель раскладки. Подпись называет текущий режим, а не
+                    // действие: `IconToggleButton` сообщает TalkBack «включено /
+                    // выключено», и описание, совпадающее с состоянием, не спорит
+                    // с озвучкой. Тап-зона — 48 dp из `IconButton`.
+                    IconToggleButton(
+                        checked = detailedLayout,
+                        onCheckedChange = { detailed ->
+                            AppSettingsStore.update {
+                                it.copy(
+                                    editorIntervalLayout = if (detailed) {
+                                        EDITOR_INTERVAL_LAYOUT_DETAILED
+                                    } else {
+                                        EDITOR_INTERVAL_LAYOUT_COMPACT
+                                    }
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (detailedLayout) {
+                                Icons.Default.ViewAgenda
+                            } else {
+                                Icons.Default.ViewStream
+                            },
+                            contentDescription = if (detailedLayout) "Подробный вид" else "Краткий вид"
+                        )
+                    }
                 }
             )
         },
@@ -787,6 +848,7 @@ fun EditorScreen(
                         intervalsCount = intervals.size,
                         dragging = isDragged,
                         expanded = expandedIntervalIds.contains(interval.id),
+                        detailed = detailedLayout,
                         onToggleExpanded = { toggleIntervalExpanded(interval.id) },
                         actionsModifier = actionsTutorialTarget,
                         onEdit = { editingInterval = interval },
@@ -916,7 +978,8 @@ fun EditorScreen(
 }
 
 /**
- * Свёрнутая карточка интервала: одна строка высотой [INTERVAL_ROW_MIN_HEIGHT].
+ * Строка интервала: всегда одна строка — в подробном режиме высотой
+ * [INTERVAL_ROW_MIN_HEIGHT], в кратком — [INTERVAL_COMPACT_ROW_MIN_HEIGHT].
  *
  * В тренировке постоянно нужны только название и длительность, а выбор фона,
  * видео и мелодии — редкий сценарий. Поэтому настройки и действия спрятаны
@@ -930,6 +993,11 @@ fun EditorScreen(
  * не превращается в случайный drag. Меню `⋮` дублирует перестановку пунктами
  * «Переместить выше / ниже»: экранный диктор ручку не тащит.
  *
+ * Раскладка приходит из настроек ([detailed]). «Подробно» — строка с
+ * метаданными (эмодзи, цвет, метки фона и мелодии) и раскрывающимися
+ * настройками; «кратко» — одна строка «название · время» с ручкой и `⋮`,
+ * где собраны все действия, потому что раскрытия в кратком режиме нет.
+ *
  * [actionsModifier] несёт цель обучения `EDITOR_INTERVAL_ACTIONS` и висит на
  * кнопке `⋮`: тур подсвечивает меню действий, а не всю строку.
  */
@@ -940,6 +1008,7 @@ fun IntervalItem(
     intervalsCount: Int,
     dragging: Boolean,
     expanded: Boolean,
+    detailed: Boolean,
     onToggleExpanded: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
@@ -973,6 +1042,16 @@ fun IntervalItem(
         animationSpec = tween(durationMillis = INTERVAL_CHEVRON_ROTATION_MILLIS),
         label = "interval_chevron_rotation"
     )
+    // Раскрытые настройки существуют только в подробном режиме: краткий вид —
+    // всегда одна строка, иначе «кратко» повторяло бы свёрнутое «подробно».
+    val detailsVisible = detailed && expanded
+    // Высоту строки ведём анимацией, а не мгновенной сменой `heightIn`:
+    // переход между режимами — смена состояния, и ей положены 180 мс.
+    val rowMinHeight by animateDpAsState(
+        targetValue = if (detailed) INTERVAL_ROW_MIN_HEIGHT else INTERVAL_COMPACT_ROW_MIN_HEIGHT,
+        animationSpec = tween(durationMillis = INTERVAL_LAYOUT_SWITCH_MILLIS),
+        label = "interval_row_min_height"
+    )
 
     // ⚠️ Без Card и без shadow: Material 3 Card рисует резкую spot-shadow,
     // которая на Android 12+ оставляет прямоугольный «хвост» под скруглённой формой.
@@ -996,50 +1075,73 @@ fun IntervalItem(
                 shape = shape
             )
     ) {
-        // Вся строка — тап-зона раскрытия: попасть в неё проще, чем в шеврон
+        // В подробном режиме вся строка — тап-зона раскрытия: попасть в неё
+        // проще, чем в шеврон
         // 24 dp, а шеврон остаётся отдельной кнопкой для тех, кто ищет видимый
         // переключатель (и для TalkBack — со своим описанием действия).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = INTERVAL_ROW_MIN_HEIGHT)
+                .heightIn(min = rowMinHeight)
                 // IntrinsicSize.Min нужен полоске: без него `fillMaxHeight`
                 // внутри LazyColumn растянул бы её на высоту всего вьюпорта.
                 .height(IntrinsicSize.Min)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = if (expanded) "Свернуть настройки" else "Развернуть настройки",
-                    onClick = onToggleExpanded
+                .then(
+                    // В кратком режиме раскрывать нечего, поэтому строка не
+                    // кликабельна: тап, который ничего не делает, читается как
+                    // поломка.
+                    if (detailed) {
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = if (expanded) {
+                                "Свернуть настройки"
+                            } else {
+                                "Развернуть настройки"
+                            },
+                            onClick = onToggleExpanded
+                        )
+                    } else {
+                        Modifier
+                    }
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .width(INTERVAL_ACCENT_STRIPE_WIDTH)
-                    .fillMaxHeight()
-                    .background(accent)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    interval.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    // Неразрывный пробел: «20 с» не должно разрываться на две
-                    // строки на узких экранах и при крупном масштабе шрифта.
-                    "${interval.durationSeconds}\u00A0с",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            // Полоска цвета и эмодзи — метаданные подробного режима: в кратком
+            // строка остаётся «только данные», иначе сэкономленная высота
+            // съедалась бы обратно декором.
+            if (detailed) {
+                Box(
+                    modifier = Modifier
+                        .width(INTERVAL_ACCENT_STRIPE_WIDTH)
+                        .fillMaxHeight()
+                        .background(accent)
                 )
             }
-            IntervalPresenceMarks(
-                interval = interval,
-                modifier = Modifier.padding(start = 8.dp)
-            )
+            Spacer(modifier = Modifier.width(16.dp))
+            if (detailed) {
+                Text(
+                    interval.iconEmoji,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+            }
+            if (detailed) {
+                IntervalDetailedTitle(
+                    interval = interval,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                IntervalCompactTitle(
+                    interval = interval,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (detailed) {
+                IntervalPresenceMarks(
+                    interval = interval,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
             IconButton(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.then(actionsModifier)
@@ -1054,25 +1156,39 @@ fun IntervalItem(
             IntervalActionsMenu(
                 expanded = menuExpanded,
                 onDismiss = { menuExpanded = false },
+                interval = interval,
                 canMoveUp = position > 0,
                 canMoveDown = position < intervalsCount - 1,
                 onEdit = onEdit,
                 onDuplicate = onDuplicate,
                 onMoveUp = { onMoveTo(position - 1) },
                 onMoveDown = { onMoveTo(position + 1) },
-                onDelete = onDelete
+                onDelete = onDelete,
+                // Медиа-действия есть и в меню: в кратком режиме раскрытия нет,
+                // а фон и мелодию менять нужно и там.
+                onPickImage = onPickImage,
+                onPickVideo = onPickVideo,
+                onPickAudio = onPickAudio,
+                // Сброс фона и удаление мелодии — те же правки сущности, что в
+                // раскрытых настройках: отдельных колбэков у экрана для них нет.
+                onResetBackground = {
+                    onUpdate(interval.copy(backgroundType = "COLOR", backgroundValue = ""))
+                },
+                onRemoveAudio = { onUpdate(interval.copy(audioUri = null)) }
             )
-            IconButton(onClick = onToggleExpanded) {
-                Icon(
-                    imageVector = Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) {
-                        "Свернуть настройки"
-                    } else {
-                        "Развернуть настройки"
-                    },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
-                )
+            if (detailed) {
+                IconButton(onClick = onToggleExpanded) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) {
+                            "Свернуть настройки"
+                        } else {
+                            "Развернуть настройки"
+                        },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                    )
+                }
             }
             // Ручка перетаскивания — единственная точка, с которой начинается
             // drag. Жест стартует после долгого нажатия: обычное касание и
@@ -1104,7 +1220,7 @@ fun IntervalItem(
             }
         }
         AnimatedVisibility(
-            visible = expanded,
+            visible = detailsVisible,
             // Раскрытие — расширение по вертикали от верхнего края плюс
             // короткий fade: строка читается как деталь, выехавшая из неё,
             // а соседние карточки сдвигает `animateItem` списка.
@@ -1199,6 +1315,66 @@ fun IntervalItem(
 }
 
 /**
+ * Название и время в подробном режиме: время второй строкой.
+ *
+ * В подробном режиме на экране и так больше информации, поэтому строки
+ * разнесены: название получает всю ширину, а цифры стоят отдельно.
+ */
+@Composable
+private fun IntervalDetailedTitle(interval: IntervalEntity, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        IntervalNameText(interval.name)
+        IntervalDurationText(seconds = interval.durationSeconds)
+    }
+}
+
+/**
+ * Название и время одной строкой — краткий режим.
+ *
+ * Время прижато к правому краю: строки разной длины читаются как таблица,
+ * и глаз не ищет цифры после каждого названия.
+ */
+@Composable
+private fun IntervalCompactTitle(interval: IntervalEntity, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        IntervalNameText(name = interval.name, modifier = Modifier.weight(1f))
+        IntervalDurationText(
+            seconds = interval.durationSeconds,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+    }
+}
+
+/** Название интервала: одна строка, длинное имя обрезается многоточием. */
+@Composable
+private fun IntervalNameText(name: String, modifier: Modifier = Modifier) {
+    Text(
+        text = name,
+        modifier = modifier,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/**
+ * Длительность интервала.
+ *
+ * Единицы — через неразрывный пробел: «20 с» не должно разрываться на две
+ * строки на узких экранах и при крупном масштабе шрифта.
+ */
+@Composable
+private fun IntervalDurationText(seconds: Int, modifier: Modifier = Modifier) {
+    Text(
+        text = seconds.toString() + "\u00A0с",
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/**
  * Метки того, что у интервала уже задано: фон-картинка, видеофон, мелодия.
  *
  * Без них про фон и мелодию не узнать, пока не раскроешь настройки. Иконки
@@ -1250,6 +1426,11 @@ private fun IntervalPresenceMark(imageVector: ImageVector, contentDescription: S
  *
  * Перестановка осталась здесь, хотя в строке есть ручка перетаскивания: drag
  * недоступен экранному диктору, поэтому TalkBack меняет порядок этими пунктами.
+ * Медиа-пункты (изображение, видеофон, мелодия) появились ради краткого
+ * режима: раскрытия там нет, а фон и мелодию менять нужно и в нём. Подписи
+ * зависят от того, что уже задано: «Заменить изображение» вместо «Выбрать
+ * изображение» — иначе непонятно, затрётся ли текущий фон.
+ *
  * Каждый пункт сам закрывает меню — иначе оно осталось бы висеть поверх
  * открывшегося диалога правки.
  */
@@ -1257,13 +1438,19 @@ private fun IntervalPresenceMark(imageVector: ImageVector, contentDescription: S
 private fun IntervalActionsMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    interval: IntervalEntity,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onPickImage: () -> Unit,
+    onPickVideo: () -> Unit,
+    onPickAudio: () -> Unit,
+    onResetBackground: () -> Unit,
+    onRemoveAudio: () -> Unit
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
@@ -1296,6 +1483,71 @@ private fun IntervalActionsMenu(
             },
             enabled = canMoveDown
         )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (interval.backgroundType == "CUSTOM_IMAGE") {
+                        "Заменить изображение"
+                    } else {
+                        "Выбрать изображение"
+                    }
+                )
+            },
+            onClick = {
+                onDismiss()
+                onPickImage()
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (interval.backgroundType == "VIDEO") {
+                        "Заменить видеофон"
+                    } else {
+                        "Выбрать видеофон"
+                    }
+                )
+            },
+            onClick = {
+                onDismiss()
+                onPickVideo()
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (interval.audioUri == null) {
+                        "Добавить мелодию"
+                    } else {
+                        "Заменить мелодию"
+                    }
+                )
+            },
+            onClick = {
+                onDismiss()
+                onPickAudio()
+            }
+        )
+        // Сброс и удаление — только когда есть что сбрасывать: пункт, который
+        // ничего не делает, в меню не нужен.
+        if (interval.backgroundType != "COLOR") {
+            DropdownMenuItem(
+                text = { Text("Сбросить фон") },
+                onClick = {
+                    onDismiss()
+                    onResetBackground()
+                }
+            )
+        }
+        if (interval.audioUri != null) {
+            DropdownMenuItem(
+                text = { Text("Удалить мелодию") },
+                onClick = {
+                    onDismiss()
+                    onRemoveAudio()
+                }
+            )
+        }
         DropdownMenuItem(
             text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
             onClick = {

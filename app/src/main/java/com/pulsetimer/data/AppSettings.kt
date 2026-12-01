@@ -20,6 +20,11 @@ data class AppSettings(
     val theme: String = "OLED",
     val animatedBackgrounds: Boolean = true,
     val intervalAnimation: String = "SLIDE",
+    /**
+     * Раскладка списка интервалов в редакторе:
+     * [EDITOR_INTERVAL_LAYOUT_COMPACT] или [EDITOR_INTERVAL_LAYOUT_DETAILED].
+     */
+    val editorIntervalLayout: String = EDITOR_INTERVAL_LAYOUT_COMPACT,
     val musicUri: String? = null,
     val onboardingCompleted: Boolean = false,
     /** Пользователь явно принял Политику и Соглашение на экране согласия. */
@@ -40,6 +45,30 @@ data class AppSettings(
      */
     val tutorialRequested: Boolean = false
 )
+
+/**
+ * Значения ключа `editorIntervalLayout`: как показывать интервалы в редакторе.
+ *
+ * Строки, а не enum: значение лежит в SharedPreferences, и сравнение с
+ * константой переживает перезапуск без миграций и парсинга.
+ */
+const val EDITOR_INTERVAL_LAYOUT_COMPACT = "COMPACT"
+const val EDITOR_INTERVAL_LAYOUT_DETAILED = "DETAILED"
+
+/**
+ * Приводит значение ключа `editorIntervalLayout` к известному набору.
+ *
+ * В файле настроек могло остаться что угодно: старая сборка, ручная правка,
+ * оборванная запись. Экран сравнивает строку с константой, поэтому
+ * неизвестное значение молча включило бы подробный вид — нормализация
+ * возвращает компактный, тот, что задан по умолчанию.
+ */
+fun normalizeEditorIntervalLayout(raw: String?): String =
+    if (raw == EDITOR_INTERVAL_LAYOUT_DETAILED) {
+        EDITOR_INTERVAL_LAYOUT_DETAILED
+    } else {
+        EDITOR_INTERVAL_LAYOUT_COMPACT
+    }
 
 object AppSettingsStore {
     private const val PREFERENCES_NAME = "pulse_timer_settings"
@@ -81,6 +110,9 @@ object AppSettingsStore {
                 "AppSettingsStore must be initialized before updating settings"
             }
             val updated = transform(mutableSettings.value)
+            // Нормализуем до записи: в файл и в состояние должно уходить одно
+            // и то же значение, иначе после перезапуска режим «переключится».
+            val intervalLayout = normalizeEditorIntervalLayout(updated.editorIntervalLayout)
             prefs.edit {
                 putBoolean("soundEnabled", updated.soundEnabled)
                 putBoolean("voiceEnabled", updated.voiceEnabled)
@@ -96,6 +128,7 @@ object AppSettingsStore {
                 putString("theme", updated.theme)
                 putBoolean("animatedBackgrounds", updated.animatedBackgrounds)
                 putString("intervalAnimation", updated.intervalAnimation)
+                putString("editorIntervalLayout", intervalLayout)
                 putString("musicUri", updated.musicUri)
                 putBoolean("onboardingCompleted", updated.onboardingCompleted)
                 putBoolean("legalConsentAccepted", updated.legalConsentAccepted)
@@ -107,7 +140,8 @@ object AppSettingsStore {
             }
             mutableSettings.value = updated.copy(
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
-                customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0)
+                customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0),
+                editorIntervalLayout = intervalLayout
             )
         }
     }
@@ -124,6 +158,9 @@ object AppSettingsStore {
         theme = prefs.getString("theme", "OLED") ?: "OLED",
         animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
         intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
+        editorIntervalLayout = normalizeEditorIntervalLayout(
+            prefs.getString("editorIntervalLayout", EDITOR_INTERVAL_LAYOUT_COMPACT)
+        ),
         musicUri = prefs.getString("musicUri", null),
         onboardingCompleted = prefs.getBoolean("onboardingCompleted", false),
         legalConsentAccepted = prefs.getBoolean("legalConsentAccepted", false),
