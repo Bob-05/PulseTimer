@@ -12,27 +12,27 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF9BB9A8),
-    secondary = Color(0xFFB9A7C9),
-    tertiary = Color(0xFFD0B79A),
+    primary = Color(0xFFC7C9C8),
+    secondary = Color(0xFFAEB3B0),
+    tertiary = Color(0xFF9FA5A1),
     background = Color(0xFF17191A),
     surface = Color(0xFF242728),
     surfaceVariant = Color(0xFF303536)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF557967),
-    secondary = Color(0xFF756482),
-    tertiary = Color(0xFF846A4E),
+    primary = Color(0xFF4F5552),
+    secondary = Color(0xFF666B68),
+    tertiary = Color(0xFF7A7E7B),
     background = Color(0xFFF6F5F1),
     surface = Color(0xFFFFFEFB),
     surfaceVariant = Color(0xFFECEBE5)
 )
 
 private val GrayColorScheme = darkColorScheme(
-    primary = Color(0xFFB3C0B7),
-    secondary = Color(0xFFC0B5C8),
-    tertiary = Color(0xFFD0C0AD),
+    primary = Color(0xFFD0D2D1),
+    secondary = Color(0xFFADB1AF),
+    tertiary = Color(0xFF9FA5A1),
     background = Color(0xFF252626),
     surface = Color(0xFF303232),
     surfaceVariant = Color(0xFF3A3D3D),
@@ -53,8 +53,8 @@ fun PulseTimerTheme(
             surface = Color(0xFF1C1C1E),
             onBackground = Color.White,
             onSurface = Color.White,
-            primary = Color(0xFFA6C4B1),
-            secondary = Color(0xFFD2B48C)
+            primary = Color(0xFFD0D2D1),
+            secondary = Color(0xFFB7BAB8)
         )
     }
 

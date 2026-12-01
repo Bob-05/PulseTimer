@@ -514,6 +514,8 @@ fun EditorScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingInterval by remember { mutableStateOf<IntervalEntity?>(null) }
+    var mainSettingsExpanded by rememberSaveable(templateId) { mutableStateOf(true) }
+    var intervalsExpanded by rememberSaveable(templateId) { mutableStateOf(true) }
     val intervalsListState = rememberLazyListState()
 
     // Раскрытые карточки — множество id на уровне экрана: раскрыть можно
@@ -728,44 +730,6 @@ fun EditorScreen(
             item {
                 selectedTemplate?.let { template ->
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Text(
-                                text = template.iconEmoji,
-                                style = MaterialTheme.typography.headlineSmall
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = template.name.ifBlank { "Без названия" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${intervals.size} ин. · ${formatEditorDuration(totalDurationSeconds)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                selectedTemplate?.let { template ->
-                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .tutorialTarget(
@@ -776,12 +740,57 @@ fun EditorScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Основное", style = MaterialTheme.typography.titleLarge)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = if (mainSettingsExpanded) {
+                                            "Свернуть основные настройки"
+                                        } else {
+                                            "Развернуть основные настройки"
+                                        },
+                                        onClick = { mainSettingsExpanded = !mainSettingsExpanded }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Основные настройки",
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                    Text(
+                                        "${intervals.size} инт. · ${formatEditorDuration(totalDurationSeconds)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ExpandMore,
+                                    contentDescription = if (mainSettingsExpanded) {
+                                        "Свернуть основные настройки"
+                                    } else {
+                                        "Развернуть основные настройки"
+                                    },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = mainSettingsExpanded,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                             Text("Значок", style = MaterialTheme.typography.titleMedium)
                             WorkoutEmojiPicker(
                                 selected = template.iconEmoji,
@@ -876,15 +885,59 @@ fun EditorScreen(
                                 }
                             }
                         }
+                            }
+                        }
                     }
                 }
             }
 
             item {
-                Text("Интервалы", style = MaterialTheme.typography.titleLarge)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (intervalsExpanded) {
+                                    "Свернуть интервалы"
+                                } else {
+                                    "Развернуть интервалы"
+                                },
+                                onClick = { intervalsExpanded = !intervalsExpanded }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Интервалы", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "${intervals.size} инт. · ${formatEditorDuration(totalDurationSeconds)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = if (intervalsExpanded) {
+                                "Свернуть интервалы"
+                            } else {
+                                "Развернуть интервалы"
+                            },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
-            if (intervals.isEmpty()) {
+            if (intervalsExpanded) {
+                if (intervals.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -907,8 +960,8 @@ fun EditorScreen(
                         }
                     }
                 }
-            } else {
-                itemsIndexed(intervals, key = { _, interval -> interval.id }) { index, interval ->
+                } else {
+                    itemsIndexed(intervals, key = { _, interval -> interval.id }) { index, interval ->
                     // Цели обучения ставим только на первую карточку: у остальных
                     // координаты перетирали бы подсветку друг друга.
                     val cardTutorialTarget = if (index == 0) {
@@ -1047,6 +1100,7 @@ fun EditorScreen(
                             .zIndex(if (isDragged) 1f else 0f)
                             .graphicsLayer { translationY = if (isDragged) dragOffsetY else 0f }
                     )
+                    }
                 }
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
