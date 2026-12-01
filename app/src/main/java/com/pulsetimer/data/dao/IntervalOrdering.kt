@@ -24,3 +24,38 @@ internal fun shiftOrderIndexesForCopy(
 ): List<IntervalEntity> = ordered.mapIndexed { index, interval ->
     interval.copy(orderIndex = if (index <= sourceIndex) index else index + 1)
 }
+
+/**
+ * Переставляет интервал в ленте: с позиции [from] на позицию [to].
+ *
+ * Нужна перетаскиванию ручкой: карточку отпускают на новом месте, и порядок
+ * не должен зависеть от того, в какую сторону её тащили, — поэтому список
+ * пересобирается «вынул и вставил», а не обменом соседей.
+ *
+ * Номера нормализуются в `0..n-1`. Это не косметика: лента сортируется по
+ * `orderIndex ASC, id ASC`, поэтому после «дыр» и дублей, накопившихся прежними
+ * перестановками, карточка встала бы не туда, куда её отпустили, — порядок
+ * решил бы `id`. Нормализация заодно не даёт значению расти при каждом drag.
+ *
+ * Совпадающие и невалидные индексы возвращают [ordered] как есть: цель
+ * перетаскивания считается по видимым элементам, и в крайних положениях она
+ * может указать на саму карточку или за пределы списка. Записывать в этом
+ * случае нечего, а вызывающий код по равенству результата отличает «ничего не
+ * изменилось» от реальной перестановки.
+ *
+ * @param ordered интервалы тренировки в текущем порядке (`orderIndex ASC, id ASC`).
+ * @param from позиция перетаскиваемого интервала.
+ * @param to позиция, на которую его отпустили.
+ */
+internal fun moveInterval(
+    ordered: List<IntervalEntity>,
+    from: Int,
+    to: Int
+): List<IntervalEntity> {
+    if (from == to) return ordered
+    if (from !in ordered.indices || to !in ordered.indices) return ordered
+
+    val reordered = ordered.toMutableList()
+    reordered.add(to, reordered.removeAt(from))
+    return reordered.mapIndexed { index, interval -> interval.copy(orderIndex = index) }
+}

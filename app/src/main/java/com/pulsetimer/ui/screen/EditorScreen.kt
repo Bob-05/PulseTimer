@@ -17,6 +17,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
@@ -85,13 +88,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
@@ -106,6 +113,7 @@ import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.viewmodel.IntervalSpec
 import com.pulsetimer.viewmodel.TimerViewModel
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -164,10 +172,20 @@ private val INTERVAL_ACCENT_STRIPE_WIDTH = 4.dp
 /**
  * Место под ручку перетаскивания справа в строке.
  *
- * Сама ручка появится на шаге E4; слот держим уже сейчас, чтобы ширина строки
- * не «прыгнула» и соседние элементы не переехали на следующем шаге.
+ * Ручка — единственная точка, с которой начинается drag, поэтому её ширина
+ * задана отдельной константой: строка не должна сжиматься, когда рядом
+ * появились метки фона и мелодии.
  */
 private val INTERVAL_DRAG_HAND_SLOT_WIDTH = 48.dp
+
+/**
+ * Тап-зона ручки перетаскивания.
+ *
+ * 48 dp — минимум из дизайн-системы: иконка занимает 24 dp, но палец должен
+ * попадать в ручку с первого раза. Промах по такой зоне не открывает карточку:
+ * ручка перехватывает касание раньше строки.
+ */
+private val INTERVAL_DRAG_HAND_TOUCH_TARGET = 48.dp
 
 /**
  * Длительность поворота шеврона раскрытия.
@@ -222,6 +240,39 @@ private val INTERVAL_PRESETS = listOf(
         )
     )
 )
+
+/**
+ * Позиция в ленте интервалов, на которую встанет перетаскиваемая карточка.
+ *
+ * Считается по видимым элементам (`layoutInfo`), а не по смещению в пикселях:
+ * высота свёрнутой строки и раскрытой карточки разная, и жёсткая арифметика
+ * «сколько строк пройдено» промахивалась бы на раскрытых настройках. Берём ту
+ * карточку, чей центр ближе всего к центру перетаскиваемой, — порог переключения
+ * получается естественным (половина высоты соседа), и лента не дёргается от
+ * каждого пикселя.
+ *
+ * Заголовок «Интервалы» и карточка тренировки в расчёт не идут: их индексы в
+ * `LazyColumn` меньше [EDITOR_FIRST_INTERVAL_ITEM_INDEX], а завершающий
+ * `Spacer` — больше последнего интервала.
+ *
+ * @return индекс интервала в ленте интервалов либо `null`, если целей нет.
+ */
+private fun resolveDragTargetIntervalIndex(
+    visibleItems: List<LazyListItemInfo>,
+    draggedIntervalId: Long,
+    draggedCenterY: Float,
+    intervalsCount: Int
+): Int? {
+    val lastItemIndex = EDITOR_FIRST_INTERVAL_ITEM_INDEX + intervalsCount - 1
+    return visibleItems
+        .asSequence()
+        // Свою же карточку пропускаем: иначе при небольшом смещении ближайшей
+        // всегда была бы она, и цель никогда бы не сменилась.
+        .filter { it.key != draggedIntervalId }
+        .filter { it.index in EDITOR_FIRST_INTERVAL_ITEM_INDEX..lastItemIndex }
+        .minByOrNull { info -> abs(info.offset + info.size / 2f - draggedCenterY) }
+        ?.let { info -> info.index - EDITOR_FIRST_INTERVAL_ITEM_INDEX }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -414,6 +465,40 @@ fun EditorScreen(
             restore = { saved -> saved.toSet() }
         )
     ) { mutableStateOf(emptySet<Long>()) }
+
+    // ----- Перетаскивание интервалов -----
+    // Состояние живёт на экране, а не в карточке: элемент `LazyColumn`
+    // пересоздаётся при прокрутке, и `remember` внутри него потерял бы
+    // смещение прямо посреди жеста.
+    // `dragOffsetY` — накопленное смещение пальца в пикселях,
+    // `dragTargetIndex` — позиция, на которую карточка встанет при отпускании.
+    var draggedIntervalId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+    var dragTargetIndex by remember { mutableStateOf<Int?>(null) }
+    // Геометрия карточки на момент старта: пока идёт жест, лента не двигается,
+    // поэтому смещение и высоту достаточно запомнить один раз.
+    var dragStartOffsetY by remember { mutableStateOf(0) }
+    var dragStartHeight by remember { mutableStateOf(0) }
+    // Список интервалов читаем через `rememberUpdatedState`: колбэки drag живут
+    // в `pointerInput` карточки, который не перезапускается при перестановке
+    // ленты, и прямой захват `intervals` оставил бы в замыкании устаревший
+    // список — перестановка считалась бы по несуществующим индексам.
+    val latestIntervals = rememberUpdatedState(intervals)
+    val hapticFeedback = LocalHapticFeedback.current
+
+    /**
+     * Раскрытие карточки. Пока идёт перетаскивание, тап игнорируется: жест
+     * начинается с долгого нажатия на ручку, но отпустить палец можно на самой
+     * строке — раскрывать настройки в этот момент неуместно.
+     */
+    fun toggleIntervalExpanded(intervalId: Long) {
+        if (draggedIntervalId != null) return
+        expandedIntervalIds = if (intervalId in expandedIntervalIds) {
+            expandedIntervalIds - intervalId
+        } else {
+            expandedIntervalIds + intervalId
+        }
+    }
 
     /**
      * Прокрутка к свежей копии — best-effort и никак не связана с видимостью.
@@ -694,29 +779,72 @@ fun EditorScreen(
                         Modifier
                     }
 
+                    val isDragged = draggedIntervalId == interval.id
+
                     IntervalItem(
                         interval = interval,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < intervals.lastIndex,
+                        position = index,
+                        intervalsCount = intervals.size,
+                        dragging = isDragged,
                         expanded = expandedIntervalIds.contains(interval.id),
-                        onToggleExpanded = {
-                            expandedIntervalIds = if (interval.id in expandedIntervalIds) {
-                                expandedIntervalIds - interval.id
-                            } else {
-                                expandedIntervalIds + interval.id
-                            }
-                        },
+                        onToggleExpanded = { toggleIntervalExpanded(interval.id) },
                         actionsModifier = actionsTutorialTarget,
                         onEdit = { editingInterval = interval },
                         onDuplicate = {
                             viewModel.duplicateInterval(templateId, interval.id)
                         },
                         onDelete = { viewModel.deleteInterval(interval) },
-                        onMoveUp = {
-                            viewModel.moveInterval(templateId, interval.id, -1)
+                        // Меню `⋮` — доступный путь для экранного диктора: ручку
+                        // TalkBack перетащить не может, поэтому пункты «выше /
+                        // ниже» остаются, хотя стрелок в строке больше нет.
+                        onMoveTo = { targetIndex ->
+                            viewModel.moveIntervalTo(templateId, index, targetIndex)
                         },
-                        onMoveDown = {
-                            viewModel.moveInterval(templateId, interval.id, 1)
+                        onDragStart = {
+                            draggedIntervalId = interval.id
+                            dragOffsetY = 0f
+                            dragTargetIndex = index
+                            // Смещение и высоту запоминаем до начала движения:
+                            // внутри жеста layoutInfo уже сдвигается вместе
+                            // с карточкой, и отсчёт «поплыл» бы.
+                            val draggedInfo = intervalsListState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == interval.id }
+                            dragStartOffsetY = draggedInfo?.offset ?: 0
+                            dragStartHeight = draggedInfo?.size ?: 0
+                            // Долгое нажатие — единственный вход в перетаскивание,
+                            // и отклик подтверждает, что карточка «взялась».
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDrag = { deltaY ->
+                            dragOffsetY += deltaY
+                            dragTargetIndex = resolveDragTargetIntervalIndex(
+                                visibleItems = intervalsListState.layoutInfo.visibleItemsInfo,
+                                draggedIntervalId = interval.id,
+                                draggedCenterY = dragStartOffsetY + dragStartHeight / 2f + dragOffsetY,
+                                intervalsCount = intervals.size
+                            ) ?: dragTargetIndex
+                        },
+                        onDragEnd = {
+                            val movingId = draggedIntervalId
+                            val target = dragTargetIndex
+                            if (movingId != null && target != null) {
+                                // Источник ищем в актуальном списке: за время
+                                // жеста лента могла переставиться.
+                                val from = latestIntervals.value.indexOfFirst { it.id == movingId }
+                                if (from >= 0) {
+                                    viewModel.moveIntervalTo(templateId, from, target)
+                                }
+                            }
+                            draggedIntervalId = null
+                            dragOffsetY = 0f
+                            dragTargetIndex = null
+                        },
+                        onDragCancel = {
+                            // Отмену (жест перехватил скролл или экран ушёл)
+                            // не пишем в базу: карточка возвращается на место.
+                            draggedIntervalId = null
+                            dragOffsetY = 0f
+                            dragTargetIndex = null
                         },
                         onUpdate = viewModel::updateInterval,
                         onPickImage = {
@@ -744,6 +872,13 @@ fun EditorScreen(
                                 fadeOutSpec = tween(durationMillis = INTERVAL_FADE_OUT_MILLIS)
                             )
                             .then(cardTutorialTarget)
+                            // Перетаскиваемая карточка едет поверх соседей: без
+                            // `zIndex` её накрыла бы следующая строка, а без
+                            // `translationY` смещение пальца было бы не видно.
+                            // Смещение читается в draw-фазе, поэтому жест не
+                            // вызывает рекомпозицию всей ленты на каждый кадр.
+                            .zIndex(if (isDragged) 1f else 0f)
+                            .graphicsLayer { translationY = if (isDragged) dragOffsetY else 0f }
                     )
                 }
             }
@@ -790,21 +925,30 @@ fun EditorScreen(
  * на 96 dp и радиальный кружок занимали четверть карточки ради декора
  * и уводили внимание от цифр времени.
  *
+ * Порядок меняется двумя путями. Ручка [Icons.Default.DragHandle] справа —
+ * перетаскивание: жест начинается с долгого нажатия, поэтому прокрутка ленты
+ * не превращается в случайный drag. Меню `⋮` дублирует перестановку пунктами
+ * «Переместить выше / ниже»: экранный диктор ручку не тащит.
+ *
  * [actionsModifier] несёт цель обучения `EDITOR_INTERVAL_ACTIONS` и висит на
  * кнопке `⋮`: тур подсвечивает меню действий, а не всю строку.
  */
 @Composable
 fun IntervalItem(
     interval: IntervalEntity,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
+    position: Int,
+    intervalsCount: Int,
+    dragging: Boolean,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    onMoveTo: (targetIndex: Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (deltaY: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onUpdate: (IntervalEntity) -> Unit,
     onPickImage: () -> Unit,
     onPickVideo: () -> Unit,
@@ -815,6 +959,13 @@ fun IntervalItem(
     val accent = parseColor(interval.colorHex)
     val shape = MaterialTheme.shapes.medium
     var menuExpanded by remember { mutableStateOf(false) }
+    // Колбэки drag читаем через `rememberUpdatedState`: `pointerInput` не
+    // перезапускается при перестановке ленты (иначе жест оборвался бы), а
+    // захваченный в замыкании `position` устарел бы после первого перемещения.
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     // Шеврон поворачиваем, а не подменяем иконку: поворот читается как «та же
     // кнопка в другом состоянии», подмена — как новая кнопка в другом месте.
     val chevronRotation by animateFloatAsState(
@@ -833,7 +984,15 @@ fun IntervalItem(
             .background(MaterialTheme.colorScheme.surface)
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                // Пока карточку тянут, границу красим акцентом: в OLED тень и
+                // «подъём» не видны, и без неё непонятно, какую строку двигают.
+                // Это состояние взаимодействия, поэтому primary уместен, а
+                // новых цветов не требуется.
+                color = if (dragging) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                },
                 shape = shape
             )
     ) {
@@ -895,12 +1054,12 @@ fun IntervalItem(
             IntervalActionsMenu(
                 expanded = menuExpanded,
                 onDismiss = { menuExpanded = false },
-                canMoveUp = canMoveUp,
-                canMoveDown = canMoveDown,
+                canMoveUp = position > 0,
+                canMoveDown = position < intervalsCount - 1,
                 onEdit = onEdit,
                 onDuplicate = onDuplicate,
-                onMoveUp = onMoveUp,
-                onMoveDown = onMoveDown,
+                onMoveUp = { onMoveTo(position - 1) },
+                onMoveDown = { onMoveTo(position + 1) },
                 onDelete = onDelete
             )
             IconButton(onClick = onToggleExpanded) {
@@ -915,9 +1074,34 @@ fun IntervalItem(
                     modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                 )
             }
-            // Слот ручки перетаскивания: сама ручка появится на шаге E4. Место
-            // держим заранее, чтобы ширина строки не «прыгнула» на следующем шаге.
-            Spacer(modifier = Modifier.width(INTERVAL_DRAG_HAND_SLOT_WIDTH))
+            // Ручка перетаскивания — единственная точка, с которой начинается
+            // drag. Жест стартует после долгого нажатия: обычное касание и
+            // прокрутка ленты остаются за строкой и списком, а событие движения
+            // ручка забирает себе, иначе список тянулся бы вместе с карточкой.
+            Box(
+                modifier = Modifier
+                    .width(INTERVAL_DRAG_HAND_SLOT_WIDTH)
+                    .height(INTERVAL_DRAG_HAND_TOUCH_TARGET)
+                    .pointerInput(interval.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { currentOnDragStart() },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                currentOnDrag(dragAmount.y)
+                            },
+                            onDragEnd = { currentOnDragEnd() },
+                            onDragCancel = { currentOnDragCancel() }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DragHandle,
+                    contentDescription = "Перетащить интервал",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
         AnimatedVisibility(
             visible = expanded,
@@ -1064,8 +1248,8 @@ private fun IntervalPresenceMark(imageVector: ImageVector, contentDescription: S
 /**
  * Меню `⋮` свёрнутой строки: действия, ради которых не нужно раскрывать настройки.
  *
- * Перестановка осталась здесь, хотя стрелки из строки убраны: перетаскивание
- * ручкой (шаг E4) недоступно экранному диктору, поэтому TalkBack ходит этим путём.
+ * Перестановка осталась здесь, хотя в строке есть ручка перетаскивания: drag
+ * недоступен экранному диктору, поэтому TalkBack меняет порядок этими пунктами.
  * Каждый пункт сам закрывает меню — иначе оно осталось бы висеть поверх
  * открывшегося диалога правки.
  */

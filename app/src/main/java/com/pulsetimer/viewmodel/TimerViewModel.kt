@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pulsetimer.data.database.AppDatabase
 import com.pulsetimer.data.dao.TimerDao
+import com.pulsetimer.data.dao.moveInterval
 import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.data.entity.SessionIntervalLogEntity
 import com.pulsetimer.data.entity.SessionLogEntity
@@ -209,19 +210,25 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun moveInterval(templateId: Long, intervalId: Long, direction: Int) {
-        if (direction != -1 && direction != 1) return
+    /**
+     * Перестановка интервала: с позиции [fromIndex] на позицию [toIndex].
+     *
+     * Позиции считает лента редактора — она же ведёт перетаскивание ручкой,
+     * поэтому ViewModel не угадывает «выше / ниже», а пишет готовый порядок.
+     * Арифметика вынесена в чистую [moveInterval]: её проверяют обычным
+     * JVM-тестом, без Room и эмулятора.
+     *
+     * Запись идёт только при реальном изменении порядка: отпускание карточки
+     * на месте иначе давало бы лишний UPDATE всей ленты, а лента — лишнюю
+     * перерисовку посреди только что закончившегося жеста.
+     */
+    fun moveIntervalTo(templateId: Long, fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex) return
         viewModelScope.launch {
-            val intervals = dao.getIntervalsByTemplateId(templateId).first().toMutableList()
-            val currentIndex = intervals.indexOfFirst { it.id == intervalId }
-            val targetIndex = currentIndex + direction
-            if (currentIndex == -1 || targetIndex !in intervals.indices) return@launch
-
-            val movedInterval = intervals.removeAt(currentIndex)
-            intervals.add(targetIndex, movedInterval)
-            dao.reorderIntervals(intervals.mapIndexed { index, interval ->
-                interval.copy(orderIndex = index)
-            })
+            val ordered = dao.getIntervalsByTemplateId(templateId).first()
+            val reordered = moveInterval(ordered, fromIndex, toIndex)
+            if (reordered == ordered) return@launch
+            dao.reorderIntervals(reordered)
         }
     }
 
