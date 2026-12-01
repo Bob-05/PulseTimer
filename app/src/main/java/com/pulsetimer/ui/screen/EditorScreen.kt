@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +73,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,10 +86,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -122,6 +132,7 @@ import com.pulsetimer.viewmodel.TimerViewModel
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -229,6 +240,20 @@ private const val INTERVAL_LAYOUT_SWITCH_MILLIS = 180
  */
 private val INTERVAL_PRESET_ROW_MIN_HEIGHT = 56.dp
 
+internal fun formatEditorDuration(totalSeconds: Int): String {
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%02d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
+    }
+}
+
+internal fun parseEditorDuration(raw: String): Int? =
+    raw.filter(Char::isDigit).toIntOrNull()?.takeIf { it in 1..3600 }
+
 /**
  * Пресет добавления интервала: подпись в диалоге и один-два готовых интервала.
  *
@@ -259,7 +284,7 @@ private val INTERVAL_PRESETS = listOf(
     ),
     IntervalPreset(
         title = "Работа + отдых 20 / 10",
-        caption = "Два интервала подряд: работа, затем отдых",
+        caption = "Работа 20 с → отдых 10 с · всего 30 с",
         intervals = listOf(
             IntervalSpec(name = "Работа", durationSeconds = 20, colorHex = "#FF3B30"),
             IntervalSpec(name = "Отдых", durationSeconds = 10, colorHex = "#007AFF")
@@ -312,6 +337,11 @@ fun EditorScreen(
     val intervals by viewModel.selectedTemplateIntervals.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val totalDurationSeconds by remember(intervals) {
+        derivedStateOf { intervals.sumOf { it.durationSeconds } }
+    }
 
     // Режим списка живёт в настройках, а не в состоянии экрана: выбор должен
     // пережить перезапуск, поэтому единственный источник правды —
@@ -648,33 +678,40 @@ fun EditorScreen(
                 }
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp,
-                shadowElevation = 12.dp
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         "Изменения сохраняются автоматически",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
-                    FloatingActionButton(
+                    Button(
                         onClick = { showAddDialog = true },
                         modifier = Modifier.tutorialTarget(
                             tutorial.targets,
                             TutorialTargets.EDITOR_ADD_INTERVAL
-                        ),
-                        containerColor = MaterialTheme.colorScheme.primary
+                        )
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Добавить интервал")
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Добавить")
                     }
                 }
             }
@@ -691,23 +728,61 @@ fun EditorScreen(
             item {
                 selectedTemplate?.let { template ->
                     Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Text(
+                                text = template.iconEmoji,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = template.name.ifBlank { "Без названия" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${intervals.size} ин. · ${formatEditorDuration(totalDurationSeconds)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                selectedTemplate?.let { template ->
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .tutorialTarget(
                                 tutorial.targets,
                                 TutorialTargets.EDITOR_TEMPLATE
                             ),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Параметры тренировки", style = MaterialTheme.typography.titleLarge)
-                            Text("Значок тренировки", style = MaterialTheme.typography.titleMedium)
+                            Text("Основное", style = MaterialTheme.typography.titleLarge)
+                            Text("Значок", style = MaterialTheme.typography.titleMedium)
                             WorkoutEmojiPicker(
                                 selected = template.iconEmoji,
                                 onSelect = { emoji ->
@@ -730,7 +805,7 @@ fun EditorScreen(
                                 minLines = 2,
                                 maxLines = 4
                             )
-                            Text("Фон", style = MaterialTheme.typography.titleMedium)
+                            Text("Оформление", style = MaterialTheme.typography.titleMedium)
                             Button(
                                 onClick = { imagePicker.launch(arrayOf("image/*")) },
                                 modifier = Modifier.fillMaxWidth()
@@ -783,7 +858,7 @@ fun EditorScreen(
                                     Text("Удалить мелодию")
                                 }
                             }
-                            Text("Вибрация шаблона", style = MaterialTheme.typography.titleMedium)
+                            Text("Сигнал", style = MaterialTheme.typography.titleMedium)
                             listOf(
                                 0 to "Выключена",
                                 1 to "Стандартная",
@@ -811,13 +886,26 @@ fun EditorScreen(
 
             if (intervals.isEmpty()) {
                 item {
-                    Text(
-                        "Интервалов пока нет. Добавьте фазы тренировки кнопкой +.",
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 24.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "Добавьте первый интервал",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "Начните с готового пресета или создайте свою фазу.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = { showAddDialog = true }) {
+                            Text("Добавить интервал")
+                        }
+                    }
                 }
             } else {
                 itemsIndexed(intervals, key = { _, interval -> interval.id }) { index, interval ->
@@ -841,10 +929,14 @@ fun EditorScreen(
                     }
 
                     val isDragged = draggedIntervalId == interval.id
+                    val intervalStartSeconds = intervals
+                        .take(index)
+                        .sumOf { it.durationSeconds }
 
                     IntervalItem(
                         interval = interval,
                         position = index,
+                        startSeconds = intervalStartSeconds,
                         intervalsCount = intervals.size,
                         dragging = isDragged,
                         expanded = expandedIntervalIds.contains(interval.id),
@@ -855,7 +947,20 @@ fun EditorScreen(
                         onDuplicate = {
                             viewModel.duplicateInterval(templateId, interval.id)
                         },
-                        onDelete = { viewModel.deleteInterval(interval) },
+                        onDelete = {
+                            viewModel.deleteInterval(interval)
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Интервал «${interval.name}» удалён",
+                                    actionLabel = "Отменить",
+                                    withDismissAction = true,
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    viewModel.restoreInterval(interval)
+                                }
+                            }
+                        },
                         // Меню `⋮` — доступный путь для экранного диктора: ручку
                         // TalkBack перетащить не может, поэтому пункты «выше /
                         // ниже» остаются, хотя стрелок в строке больше нет.
@@ -1005,6 +1110,7 @@ fun EditorScreen(
 fun IntervalItem(
     interval: IntervalEntity,
     position: Int,
+    startSeconds: Int,
     intervalsCount: Int,
     dragging: Boolean,
     expanded: Boolean,
@@ -1128,6 +1234,8 @@ fun IntervalItem(
             if (detailed) {
                 IntervalDetailedTitle(
                     interval = interval,
+                    position = position,
+                    startSeconds = startSeconds,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -1321,8 +1429,18 @@ fun IntervalItem(
  * разнесены: название получает всю ширину, а цифры стоят отдельно.
  */
 @Composable
-private fun IntervalDetailedTitle(interval: IntervalEntity, modifier: Modifier = Modifier) {
+private fun IntervalDetailedTitle(
+    interval: IntervalEntity,
+    position: Int,
+    startSeconds: Int,
+    modifier: Modifier = Modifier
+) {
     Column(modifier = modifier) {
+        Text(
+            text = "${position + 1}. " + formatEditorDuration(startSeconds),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         IntervalNameText(interval.name)
         IntervalDurationText(seconds = interval.durationSeconds)
     }
@@ -1700,6 +1818,7 @@ private fun EditIntervalDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IntervalEditorDialog(
     interval: IntervalEntity?,
@@ -1713,6 +1832,9 @@ private fun IntervalEditorDialog(
     var selectedColor by remember(interval?.id) {
         mutableStateOf(interval?.colorHex ?: "#FF3B30")
     }
+    var nameError by remember { mutableStateOf(false) }
+    var durationError by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val colors = listOf(
         "#FF3B30" to "Красный",
@@ -1722,103 +1844,175 @@ private fun IntervalEditorDialog(
         "#AF52DE" to "Фиолетовый"
     )
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (interval == null) "Новый интервал" else "Изменить интервал") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Название") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (interval == null) "Новый интервал" else "Изменить интервал",
+                style = MaterialTheme.typography.titleLarge
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    nameError = it.trim().isEmpty()
+                },
+                label = { Text("Название") },
+                isError = nameError,
+                supportingText = if (nameError) {
+                    { Text("Укажите название интервала") }
+                } else null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Длительность", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val next = (duration.toIntOrNull() ?: 10).coerceIn(1, 3600) - 1
+                        duration = next.coerceIn(1, 3600).toString()
+                        durationError = false
+                    },
+                    modifier = Modifier.size(48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Уменьшить на секунду")
+                }
                 OutlinedTextField(
                     value = duration,
-                    onValueChange = { duration = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Длительность (сек)") },
+                    onValueChange = { raw ->
+                        duration = raw.filter(Char::isDigit).take(4)
+                        val seconds = duration.toIntOrNull()
+                        durationError = seconds == null || seconds !in 1..3600
+                    },
+                    label = { Text("Секунды") },
+                    isError = durationError,
+                    supportingText = if (durationError) {
+                        { Text("Укажите от 1 до 3600 секунд") }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Цвет фона: ${
-                        colors.firstOrNull { it.first == selectedColor }?.second ?: "—"
-                    }",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                OutlinedButton(
+                    onClick = {
+                        val next = (duration.toIntOrNull() ?: 10).coerceIn(1, 3599) + 1
+                        duration = next.coerceIn(1, 3600).toString()
+                        durationError = false
+                    },
+                    modifier = Modifier.size(48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                 ) {
-                    colors.forEach { (hex, label) ->
-                        val isSelected = selectedColor == hex
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(parseColor(hex))
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(
-                                                width = 3.dp,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                shape = CircleShape
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clickable { selectedColor = hex },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Выбран",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                    Icon(Icons.Default.Add, contentDescription = "Увеличить на секунду")
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(10, 20, 30, 45, 60).forEach { preset ->
+                    OutlinedButton(
+                        onClick = {
+                            duration = preset.toString()
+                            durationError = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
+                    ) {
+                        Text(preset.toString())
+                    }
+                }
+            }
+            Text(
+                text = "Цвет фона: ${
+                    colors.firstOrNull { it.first == selectedColor }?.second ?: "—"
+                }",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                colors.forEach { (hex, label) ->
+                    val isSelected = selectedColor == hex
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { selectedColor = hex }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(parseColor(hex))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 3.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Выбран",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = label,
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) { Text("Отмена") }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val seconds = duration.toIntOrNull()
+                        nameError = name.trim().isEmpty()
+                        durationError = seconds == null || seconds !in 1..3600
+                        if (!nameError && !durationError && seconds != null) {
+                            onSave(name.trim(), seconds, selectedColor)
                         }
                     }
+                ) {
+                    Text(if (interval == null) "Добавить" else "Сохранить")
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val dur = duration.toIntOrNull()
-                        ?: interval?.durationSeconds
-                        ?: 10
-                    if (name.isNotBlank()) {
-                        onSave(name.trim(), dur, selectedColor)
-                    }
-                }
-            ) {
-                Text(if (interval == null) "Добавить" else "Сохранить")
-            }
-        },
-        dismissButton = {
-            Button(onClick = onDismiss) {
-                Text("Отмена")
             }
         }
-    )
+    }
 }

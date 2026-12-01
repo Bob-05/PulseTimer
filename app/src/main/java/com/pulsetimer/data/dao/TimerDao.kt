@@ -143,6 +143,21 @@ interface TimerDao {
     @Delete
     suspend fun deleteInterval(interval: IntervalEntity)
 
+    /**
+     * Восстанавливает удалённый интервал на прежнюю позицию.
+     *
+     * Интервалу назначается новый id, поэтому старая ссылка не может
+     * перезаписать другую строку; порядок соседей сдвигается транзакционно.
+     */
+    @Transaction
+    suspend fun restoreInterval(interval: IntervalEntity) {
+        val ordered = getIntervalsByTemplateIdOnce(interval.templateId)
+        val prepared = prepareRestoredIntervals(ordered, interval)
+        val restoredEntity = prepared.firstOrNull { it.id == 0L } ?: return
+        insertInterval(restoredEntity)
+        updateIntervals(prepared.filter { it.id != 0L })
+    }
+
     @Query("SELECT * FROM intervals WHERE templateId = :templateId ORDER BY orderIndex ASC, id ASC")
     fun getIntervalsByTemplateId(templateId: Long): Flow<List<IntervalEntity>>
 

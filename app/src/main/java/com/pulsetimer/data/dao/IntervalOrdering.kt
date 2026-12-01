@@ -59,3 +59,20 @@ internal fun moveInterval(
     reordered.add(to, reordered.removeAt(from))
     return reordered.mapIndexed { index, interval -> interval.copy(orderIndex = index) }
 }
+
+/**
+ * Готовит полный порядок ленты после undo удаления интервала.
+ *
+ * Удалённая строка получает новый id и ставится на сохранённую позицию,
+ * существующие строки со следующими номерами сдвигаются на единицу,
+ * а итоговая нумерация нормализуется в непрерывный диапазон.
+ */
+internal fun prepareRestoredIntervals(
+    ordered: List<IntervalEntity>,
+    restored: IntervalEntity
+): List<IntervalEntity> {
+    val targetIndex = restored.orderIndex.coerceIn(0, ordered.size)
+    val result = ordered.toMutableList()
+    result.add(targetIndex, restored.copy(id = 0L, orderIndex = targetIndex))
+    return result.mapIndexed { index, interval -> interval.copy(orderIndex = index) }
+}

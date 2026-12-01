@@ -267,6 +267,10 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { dao.deleteInterval(interval) }
     }
 
+    fun restoreInterval(interval: IntervalEntity) {
+        viewModelScope.launch { dao.restoreInterval(interval) }
+    }
+
     fun updateInterval(interval: IntervalEntity) {
         viewModelScope.launch { dao.insertInterval(interval) }
     }
