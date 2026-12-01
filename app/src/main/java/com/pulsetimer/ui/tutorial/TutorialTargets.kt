@@ -49,8 +49,14 @@ object TutorialTargets {
 
     // --- Редактор тренировки ---
     const val EDITOR_TEMPLATE = "editor.template"
+
+    /** Первая карточка интервала: цель остаётся доступной в компактном и подробном видах. */
     const val EDITOR_INTERVAL = "editor.interval"
+
+    /** Кнопка ⋮ первой карточки: меню доступно и в свёрнутой карточке. */
     const val EDITOR_INTERVAL_ACTIONS = "editor.intervalActions"
+
+    /** Кнопка добавления: всегда находится в нижней панели редактора. */
     const val EDITOR_ADD_INTERVAL = "editor.addInterval"
 
     /** Стрелка «назад» в редакторе. */
