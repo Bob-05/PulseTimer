@@ -21,6 +21,15 @@ data class TemplateEntity(
     val sortOrder: Int = 0,
     @ColumnInfo(defaultValue = "'🏋️'")
     val iconEmoji: String = "🏋️",
+    /**
+     * Ключ значка из набора тренировок (`DUMBBELL`, `WEIGHT`, `TIMER`, …).
+     *
+     * Эмодзи остаётся в базе для совместимости со старыми записями: если ключ
+     * неизвестен, экран подбирает его по `iconEmoji`. Значение по умолчанию
+     * должны совпадать с `@ColumnInfo`, иначе Room упадёт на валидации схемы.
+     */
+    @ColumnInfo(defaultValue = "'DUMBBELL'")
+    val iconKey: String = "DUMBBELL",
     @ColumnInfo(defaultValue = "'COLOR'")
     val backgroundType: String = "COLOR",
     @ColumnInfo(defaultValue = "''")
