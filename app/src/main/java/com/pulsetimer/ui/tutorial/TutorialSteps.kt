@@ -292,7 +292,7 @@ object TutorialSteps {
             targetKey = TutorialTargets.SETTINGS_APP_GROUP,
             emoji = "🎨",
             title = "Внешний вид",
-            text = "Тема приложения (светлая, OLED, серая), анимированные фоны " +
+            text = "Тема приложения (светлая или тёмная), анимированные фоны " +
                 "и один из 7 переходов между интервалами."
         ),
         TutorialStep(

@@ -11,10 +11,11 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.toColorInt
 import androidx.core.view.WindowCompat
+import com.pulsetimer.data.THEME_DARK
+import com.pulsetimer.data.THEME_LIGHT
 
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFFA7C4B2),
@@ -66,12 +67,6 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF410002)
 )
 
-private val GrayColorScheme = DarkColorScheme.copy(
-    background = Color(0xFF252626),
-    surface = Color(0xFF303232),
-    surfaceVariant = Color(0xFF3A3D3D)
-)
-
 /**
  * Палитра главного экрана и модальных окон.
  *
@@ -111,7 +106,7 @@ data class PulseTimerColors(
     val startTextEnd: Color
 )
 
-private val OledPulseColors = PulseTimerColors(
+private val DarkPulseColors = PulseTimerColors(
     screenBackground = Color(0xFF161918),
     workoutCard = Color(0xFF35343A),
     intervalList = Color(0xFF4C4B51),
@@ -132,12 +127,6 @@ private val OledPulseColors = PulseTimerColors(
     startTextStart = Color(0xFF0D40F2),
     startTextMiddle = Color(0xFF4F29E6),
     startTextEnd = Color(0xFFA61AC9)
-)
-
-private val GrayPulseColors = OledPulseColors.copy(
-    screenBackground = Color(0xFF252626),
-    workoutCard = Color(0xFF303232),
-    intervalList = Color(0xFF3A3D3D)
 )
 
 private val LightPulseColors = PulseTimerColors(
@@ -163,7 +152,7 @@ private val LightPulseColors = PulseTimerColors(
     startTextEnd = Color(0xFFA61AC9)
 )
 
-private val LocalPulseTimerColors = staticCompositionLocalOf { OledPulseColors }
+private val LocalPulseTimerColors = staticCompositionLocalOf { DarkPulseColors }
 
 /** Цвета главного экрана и модальных окон текущей темы. */
 val MaterialTheme.pulseColors: PulseTimerColors
@@ -215,35 +204,25 @@ fun normalizeIntervalColorHex(hex: String): String = when (hex.uppercase()) {
 
 @Composable
 fun PulseTimerTheme(
-    themeName: String = "OLED",
+    themeName: String = THEME_DARK,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeName) {
-        "LIGHT" -> LightColorScheme
-        "GRAY" -> GrayColorScheme
-        else -> DarkColorScheme.copy(
-            background = Color(0xFF000000),
-            surface = Color(0xFF1C1C1E),
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    }
+    val isLight = themeName == THEME_LIGHT
+    val colorScheme = if (isLight) LightColorScheme else DarkColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
-                themeName == "LIGHT"
+            // Цвет системных панелей рисует контент (edge-to-edge), а здесь
+            // переключается только контраст иконок и текста в них.
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = isLight
+            controller.isAppearanceLightNavigationBars = isLight
         }
     }
 
-    val pulseColors = when (themeName) {
-        "LIGHT" -> LightPulseColors
-        "GRAY" -> GrayPulseColors
-        else -> OledPulseColors
-    }
+    val pulseColors = if (isLight) LightPulseColors else DarkPulseColors
 
     CompositionLocalProvider(LocalPulseTimerColors provides pulseColors) {
         MaterialTheme(

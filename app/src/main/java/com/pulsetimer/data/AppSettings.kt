@@ -17,7 +17,8 @@ data class AppSettings(
     val customSignalStartMs: Int = 0,
     val vibrationEnabled: Boolean = true,
     val vibrationProfile: String = "SPORT",
-    val theme: String = "OLED",
+    /** Тема приложения: [THEME_LIGHT] или [THEME_DARK]. */
+    val theme: String = THEME_DARK,
     val animatedBackgrounds: Boolean = true,
     val intervalAnimation: String = "SLIDE",
     /**
@@ -70,6 +71,23 @@ fun normalizeEditorIntervalLayout(raw: String?): String =
         EDITOR_INTERVAL_LAYOUT_COMPACT
     }
 
+/**
+ * Значения ключа `theme`.
+ *
+ * Тем две: светлая и тёмная. OLED-тема удалена — графитовый фон из макетов
+ * (`#15171B`) закрывает тот же сценарий, а третья схема только удваивала
+ * проверки. Старые значения (`OLED`, `GRAY`, `CUSTOM`) приводятся к
+ * [THEME_DARK], чтобы обновление не сбрасывало выбор пользователя.
+ */
+const val THEME_LIGHT = "LIGHT"
+const val THEME_DARK = "DARK"
+
+/** Приводит значение ключа `theme` к одной из двух поддерживаемых тем. */
+fun normalizeTheme(raw: String?): String = when (raw?.uppercase()) {
+    THEME_LIGHT -> THEME_LIGHT
+    else -> THEME_DARK
+}
+
 object AppSettingsStore {
     private const val PREFERENCES_NAME = "pulse_timer_settings"
     private val lock = Any()
@@ -88,14 +106,17 @@ object AppSettingsStore {
                 val hadCustomPalette = prefs.contains("customPrimary") ||
                         prefs.contains("customBackground") ||
                         prefs.contains("customSurface")
-                if (prefs.getString("theme", "OLED") == "CUSTOM" || hadCustomPalette) {
+                val storedTheme = prefs.getString("theme", THEME_DARK)
+                val theme = normalizeTheme(storedTheme)
+                // Удалённые темы (OLED, GRAY, CUSTOM) и остатки ручной палитры
+                // чистим один раз при старте: дальше экран настроек работает
+                // только с двумя значениями.
+                if (hadCustomPalette || storedTheme != theme) {
                     prefs.edit {
                         remove("customPrimary")
                         remove("customBackground")
                         remove("customSurface")
-                        if (prefs.getString("theme", "OLED") == "CUSTOM") {
-                            putString("theme", "OLED")
-                        }
+                        putString("theme", theme)
                     }
                 }
                 mutableSettings.value = readSettings(prefs)
@@ -113,6 +134,7 @@ object AppSettingsStore {
             // Нормализуем до записи: в файл и в состояние должно уходить одно
             // и то же значение, иначе после перезапуска режим «переключится».
             val intervalLayout = normalizeEditorIntervalLayout(updated.editorIntervalLayout)
+            val theme = normalizeTheme(updated.theme)
             prefs.edit {
                 putBoolean("soundEnabled", updated.soundEnabled)
                 putBoolean("voiceEnabled", updated.voiceEnabled)
@@ -125,7 +147,7 @@ object AppSettingsStore {
                 )
                 putBoolean("vibrationEnabled", updated.vibrationEnabled)
                 putString("vibrationProfile", updated.vibrationProfile)
-                putString("theme", updated.theme)
+                putString("theme", theme)
                 putBoolean("animatedBackgrounds", updated.animatedBackgrounds)
                 putString("intervalAnimation", updated.intervalAnimation)
                 putString("editorIntervalLayout", intervalLayout)
@@ -141,7 +163,8 @@ object AppSettingsStore {
             mutableSettings.value = updated.copy(
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
                 customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0),
-                editorIntervalLayout = intervalLayout
+                editorIntervalLayout = intervalLayout,
+                theme = theme
             )
         }
     }
@@ -155,7 +178,7 @@ object AppSettingsStore {
         customSignalStartMs = prefs.getInt("customSignalStartMs", 0).coerceAtLeast(0),
         vibrationEnabled = prefs.getBoolean("vibrationEnabled", true),
         vibrationProfile = prefs.getString("vibrationProfile", "SPORT") ?: "SPORT",
-        theme = prefs.getString("theme", "OLED") ?: "OLED",
+        theme = normalizeTheme(prefs.getString("theme", THEME_DARK)),
         animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
         intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
         editorIntervalLayout = normalizeEditorIntervalLayout(

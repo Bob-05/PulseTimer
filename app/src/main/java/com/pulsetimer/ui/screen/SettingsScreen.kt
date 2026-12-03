@@ -77,6 +77,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.THEME_DARK
+import com.pulsetimer.data.THEME_LIGHT
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
 import com.pulsetimer.ui.component.ModalFooter
@@ -461,9 +463,8 @@ fun AppSettingsModal(
                     ChoiceCard(
                         title = "Тема приложения",
                         choices = listOf(
-                            "LIGHT" to "Светлая",
-                            "OLED" to "OLED",
-                            "GRAY" to "Серая"
+                            THEME_LIGHT to "Светлая",
+                            THEME_DARK to "Тёмная"
                         ),
                         selected = settings.theme,
                         onSelected = { value ->
