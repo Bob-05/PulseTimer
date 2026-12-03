@@ -32,6 +32,9 @@ object TutorialTargets {
 
     /** Карандаш первой карточки: обучение «нажимает» его, чтобы открыть редактор. */
     const val CARD_EDIT = "main.cardEdit"
+
+    /** Карандаш внизу карточки: открывает настройки тренировки. */
+    const val CARD_WORKOUT_SETTINGS = "main.cardWorkoutSettings"
     const val START = "main.start"
 
     /** Кнопка настроек в шапке: через неё обучение ведёт пользователя в настройки. */

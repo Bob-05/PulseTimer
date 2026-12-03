@@ -1,6 +1,5 @@
 package com.pulsetimer.ui.screen
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -36,9 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
@@ -53,12 +50,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +70,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,6 +79,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
+import com.pulsetimer.ui.component.ModalFooter
+import com.pulsetimer.ui.component.PulseTimerModal
 import com.pulsetimer.ui.component.SignalPreviewPlayer
 import com.pulsetimer.ui.tutorial.SETTINGS_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -94,6 +90,8 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.theme.pulseColors
+import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,7 +141,7 @@ private fun settingsSectionIndex(key: String): Int = SETTINGS_SECTION_INDEX.getV
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
+fun AppSettingsModal(
     tutorial: TutorialController,
     onBack: () -> Unit,
     onShowOnboarding: () -> Unit,
@@ -152,7 +150,11 @@ fun SettingsScreen(
     onOpenSessionDetail: (Long) -> Unit
 ) {
     val context = LocalContext.current
-    val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
+    // Черновик: все правки копятся здесь и попадают в SharedPreferences только
+    // по «Сохранить». «Отмена», тап по затемнению и системный «Назад» окно
+    // закрывают, а значения остаются прежними.
+    val originalSettings = remember { AppSettingsStore.settings.value }
+    var settings by remember { mutableStateOf(originalSettings) }
 
     // Обучение по настройкам — один раз, при первом заходе после основного
     // обучения на главном экране.
@@ -163,6 +165,9 @@ fun SettingsScreen(
         prefix = TutorialTargets.PREFIX_SETTINGS,
         onCompleted = {
             AppSettingsStore.update { it.copy(settingsTutorialCompleted = true) }
+            // Флаг живёт вне черновика: если его не повторить здесь, «Сохранить»
+            // записал бы старое значение и обучение пошло бы по кругу.
+            settings = settings.copy(settingsTutorialCompleted = true)
         },
         // Даём списку разложиться и отработать анимации появления групп.
         startDelayMillis = SETTINGS_START_DELAY_MILLIS
@@ -170,6 +175,46 @@ fun SettingsScreen(
     val viewModel: TimerViewModel = viewModel()
     val logs by viewModel.sessionLogs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+
+    /**
+     * Освобождает URI, выбранные в черновике, если они отличаются от исходных.
+     * Исходные файлы не трогаем — они всё ещё лежат в базе.
+     */
+    fun releaseDraftUris() {
+        if (settings.musicUri != originalSettings.musicUri) {
+            releasePersistedUri(context, settings.musicUri, keep = originalSettings.musicUri)
+        }
+        if (settings.customSignalUri != originalSettings.customSignalUri) {
+            releasePersistedUri(
+                context,
+                settings.customSignalUri,
+                keep = originalSettings.customSignalUri
+            )
+        }
+    }
+
+    /** Закрытие без сохранения: возвращаем разрешения и выходим. */
+    fun discard() {
+        releaseDraftUris()
+        onBack()
+    }
+
+    /** Сохранение черновика и освобождение заменённых исходных файлов. */
+    fun save() {
+        AppSettingsStore.update { settings }
+        if (originalSettings.musicUri != settings.musicUri) {
+            releasePersistedUri(context, originalSettings.musicUri, keep = settings.musicUri)
+        }
+        if (originalSettings.customSignalUri != settings.customSignalUri) {
+            releasePersistedUri(
+                context,
+                originalSettings.customSignalUri,
+                keep = settings.customSignalUri
+            )
+        }
+        onBack()
+    }
+
     var showClearHistoryConfirmation by remember { mutableStateOf(false) }
     var pendingDeleteLog by remember { mutableStateOf<SessionLogEntity?>(null) }
     var deletingLogId by remember { mutableStateOf<Long?>(null) }
@@ -223,7 +268,7 @@ fun SettingsScreen(
         // Без зарегистрированного действия шаг-переход не смог бы покинуть экран,
         // и тур пошёл бы дальше по шагам главного экрана, оставаясь в настройках.
         actions = remember(onBack) {
-            mapOf(TutorialTargets.SETTINGS_BACK to onBack)
+            mapOf(TutorialTargets.SETTINGS_BACK to ::discard)
         }
     )
 
@@ -262,8 +307,12 @@ fun SettingsScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
                 val previous = settings.musicUri
-                AppSettingsStore.update { it.copy(musicUri = uri.toString()) }
-                releasePersistedUri(context, previous, keep = uri.toString())
+                // Промежуточный выбор освобождаем сразу, но исходный URI не
+                // трогаем: пользователь ещё может нажать «Отмена».
+                if (previous != originalSettings.musicUri) {
+                    releasePersistedUri(context, previous, keep = uri.toString())
+                }
+                settings = settings.copy(musicUri = uri.toString())
             } catch (error: SecurityException) {
                 Toast.makeText(context, "Не удалось сохранить доступ к аудиофайлу", Toast.LENGTH_LONG).show()
             }
@@ -297,28 +346,19 @@ fun SettingsScreen(
         mutableFloatStateOf(settings.soundVolume)
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Настройки") },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.tutorialTarget(
-                            tutorial.targets,
-                            TutorialTargets.SETTINGS_BACK
-                        )
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                    }
-                }
-            )
+    PulseTimerModal(
+        title = "Настройки приложения",
+        onDismiss = ::discard,
+        headerActionModifier = Modifier.tutorialTarget(
+            tutorial.targets,
+            TutorialTargets.SETTINGS_BACK
+        ),
+        footer = {
+            ModalFooter(onCancel = ::discard, onSave = ::save)
         }
-    ) { padding ->
+    ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
             state = settingsListState,
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -348,10 +388,10 @@ fun SettingsScreen(
                                 tutorial.targets,
                                 TutorialTargets.SETTINGS_NOTIFICATIONS
                             ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
                             containerColor = if (notificationsEnabled) {
-                                MaterialTheme.colorScheme.surface
+                                MaterialTheme.pulseColors.workoutCard
                             } else {
                                 MaterialTheme.colorScheme.errorContainer
                             }
@@ -427,7 +467,7 @@ fun SettingsScreen(
                         ),
                         selected = settings.theme,
                         onSelected = { value ->
-                            AppSettingsStore.update { it.copy(theme = value) }
+                            settings = settings.copy(theme = value)
                         }
                     )
                     SettingSwitch(
@@ -435,7 +475,7 @@ fun SettingsScreen(
                         subtitle = "Отключите для экономии батареи",
                         checked = settings.animatedBackgrounds,
                         onCheckedChange = { value ->
-                            AppSettingsStore.update { it.copy(animatedBackgrounds = value) }
+                            settings = settings.copy(animatedBackgrounds = value)
                         }
                     )
                     ChoiceCard(
@@ -451,7 +491,7 @@ fun SettingsScreen(
                         ),
                         selected = settings.intervalAnimation,
                         onSelected = { value ->
-                            AppSettingsStore.update { it.copy(intervalAnimation = value) }
+                            settings = settings.copy(intervalAnimation = value)
                         }
                     )
                 }
@@ -474,14 +514,14 @@ fun SettingsScreen(
                         title = "Звуковые сигналы",
                         checked = settings.soundEnabled,
                         onCheckedChange = { value ->
-                            AppSettingsStore.update { it.copy(soundEnabled = value) }
+                            settings = settings.copy(soundEnabled = value)
                         }
                     )
                     SettingSwitch(
                         title = "Голосовой помощник",
                         checked = settings.voiceEnabled,
                         onCheckedChange = { value ->
-                            AppSettingsStore.update { it.copy(voiceEnabled = value) }
+                            settings = settings.copy(voiceEnabled = value)
                         }
                     )
                     Column(
@@ -494,13 +534,12 @@ fun SettingsScreen(
                             value = localVolume,
                             onValueChange = { localVolume = it },
                             onValueChangeFinished = {
-                                AppSettingsStore.update { it.copy(soundVolume = localVolume) }
-                                val fresh = AppSettingsStore.settings.value
+                                settings = settings.copy(soundVolume = localVolume)
                                 signalPreview.play(
-                                    toneType = fresh.toneType,
-                                    customUri = fresh.customSignalUri,
-                                    customStartMs = fresh.customSignalStartMs,
-                                    volume = fresh.soundVolume
+                                    toneType = settings.toneType,
+                                    customUri = settings.customSignalUri,
+                                    customStartMs = settings.customSignalStartMs,
+                                    volume = settings.soundVolume
                                 )
                             },
                             valueRange = 0f..1f
@@ -522,14 +561,12 @@ fun SettingsScreen(
                         },
                         selected = settings.toneType,
                         onSelected = { value ->
-                            AppSettingsStore.update { it.copy(toneType = value) }
-                            // Свежие значения — после update(), а не снапшот из композиции.
-                            val fresh = AppSettingsStore.settings.value
+                            settings = settings.copy(toneType = value)
                             signalPreview.play(
                                 toneType = value,
-                                customUri = fresh.customSignalUri,
-                                customStartMs = fresh.customSignalStartMs,
-                                volume = fresh.soundVolume
+                                customUri = settings.customSignalUri,
+                                customStartMs = settings.customSignalStartMs,
+                                volume = settings.soundVolume
                             )
                         }
                     )
@@ -575,14 +612,18 @@ fun SettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Button(onClick = {
                                     val previous = settings.customSignalUri
-                                    AppSettingsStore.update {
-                                        it.copy(
-                                            customSignalUri = null,
-                                            customSignalStartMs = 0,
-                                            toneType = if (it.toneType == "CUSTOM") "CLASSIC" else it.toneType
-                                        )
+                                    if (previous != originalSettings.customSignalUri) {
+                                        releasePersistedUri(context, previous, keep = null)
                                     }
-                                    releasePersistedUri(context, previous, keep = null)
+                                    settings = settings.copy(
+                                        customSignalUri = null,
+                                        customSignalStartMs = 0,
+                                        toneType = if (settings.toneType == "CUSTOM") {
+                                            "CLASSIC"
+                                        } else {
+                                            settings.toneType
+                                        }
+                                    )
                                 }) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Text("Удалить сигнал")
@@ -609,8 +650,10 @@ fun SettingsScreen(
                             if (settings.musicUri != null) {
                                 Button(onClick = {
                                     val previous = settings.musicUri
-                                    AppSettingsStore.update { it.copy(musicUri = null) }
-                                    releasePersistedUri(context, previous, keep = null)
+                                    if (previous != originalSettings.musicUri) {
+                                        releasePersistedUri(context, previous, keep = null)
+                                    }
+                                    settings = settings.copy(musicUri = null)
                                 }) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Text("Удалить мелодию")
@@ -624,7 +667,7 @@ fun SettingsScreen(
                         title = "Вибрация",
                         checked = settings.vibrationEnabled,
                         onCheckedChange = { value ->
-                            AppSettingsStore.update { it.copy(vibrationEnabled = value) }
+                            settings = settings.copy(vibrationEnabled = value)
                         }
                     )
                     ChoiceCard(
@@ -636,7 +679,7 @@ fun SettingsScreen(
                         ),
                         selected = settings.vibrationProfile,
                         onSelected = { value ->
-                            AppSettingsStore.update { it.copy(vibrationProfile = value) }
+                            settings = settings.copy(vibrationProfile = value)
                         }
                     )
                 }
@@ -655,7 +698,10 @@ fun SettingsScreen(
                         emoji = "📖",
                         title = "Обучение",
                         subtitle = "Повторно посмотреть инструкцию по работе с приложением",
-                        onClick = onShowOnboarding
+                        onClick = {
+                            discard()
+                            onShowOnboarding()
+                        }
                     )
                     NavigationCard(
                         emoji = "🎯",
@@ -679,7 +725,7 @@ fun SettingsScreen(
                                     tutorialRequested = true
                                 )
                             }
-                            onBack()
+                            discard()
                         }
                     )
 
@@ -688,13 +734,19 @@ fun SettingsScreen(
                         emoji = "📄",
                         title = "Политика конфиденциальности",
                         subtitle = "Как приложение обращается с данными",
-                        onClick = onOpenPrivacy
+                        onClick = {
+                            discard()
+                            onOpenPrivacy()
+                        }
                     )
                     NavigationCard(
                         emoji = "📜",
                         title = "Пользовательское соглашение",
                         subtitle = "Условия использования приложения",
-                        onClick = onOpenTerms
+                        onClick = {
+                            discard()
+                            onOpenTerms()
+                        }
                     )
                 }
             }
@@ -775,27 +827,25 @@ fun SettingsScreen(
             initialStartMs = pending.initialStartMs,
             onSave = { startMs ->
                 val previousUri = settings.customSignalUri
-                AppSettingsStore.update {
-                    it.copy(
-                        customSignalUri = pending.uri.toString(),
-                        customSignalStartMs = startMs,
-                        toneType = "CUSTOM"
-                    )
-                }
+                settings = settings.copy(
+                    customSignalUri = pending.uri.toString(),
+                    customSignalStartMs = startMs,
+                    toneType = "CUSTOM"
+                )
                 if (pending.isReplacement &&
                     previousUri != null &&
-                    previousUri != pending.uri.toString()
+                    previousUri != pending.uri.toString() &&
+                    previousUri != originalSettings.customSignalUri
                 ) {
                     releasePersistedUri(context, previousUri, keep = pending.uri.toString())
                 }
                 pendingSignal = null
                 // Сразу дать пользователю услышать, что получилось.
-                val fresh = AppSettingsStore.settings.value
                 signalPreview.play(
-                    toneType = fresh.toneType,
-                    customUri = fresh.customSignalUri,
-                    customStartMs = fresh.customSignalStartMs,
-                    volume = fresh.soundVolume
+                    toneType = settings.toneType,
+                    customUri = settings.customSignalUri,
+                    customStartMs = settings.customSignalStartMs,
+                    volume = settings.soundVolume
                 )
             },
             onDismiss = {
@@ -869,25 +919,6 @@ private fun customSignalDescription(uri: String?, startMs: Int): String {
     }
 }
 
-/**
- * Освобождает persistable URI-разрешение, если оно больше не используется.
- */
-private fun releasePersistedUri(
-    context: Context,
-    uriString: String?,
-    keep: String?
-) {
-    if (uriString == null) return
-    if (uriString == keep) return
-    val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
-    runCatching {
-        context.contentResolver.releasePersistableUriPermission(
-            parsed,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
-        )
-    }
-}
-
 @Composable
 private fun CollapsibleSettingsGroup(
     emoji: String,
@@ -900,9 +931,9 @@ private fun CollapsibleSettingsGroup(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = MaterialTheme.pulseColors.intervalList
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -923,7 +954,7 @@ private fun CollapsibleSettingsGroup(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(emoji, fontSize = 20.sp)
+                    Text(emoji, style = MaterialTheme.typography.titleLarge)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1062,10 +1093,10 @@ private fun NavigationCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         onClick = onClick,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.pulseColors.workoutCard
         )
     ) {
         Row(
@@ -1074,7 +1105,7 @@ private fun NavigationCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(emoji, fontSize = 28.sp)
+            Text(emoji, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1108,9 +1139,9 @@ private fun SessionLogCard(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.pulseColors.workoutCard
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {

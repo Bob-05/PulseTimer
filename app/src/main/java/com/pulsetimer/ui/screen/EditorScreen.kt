@@ -101,6 +101,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +110,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -131,6 +133,9 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.theme.intervalColor
+import com.pulsetimer.ui.theme.intervalColorOptions
+import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.viewmodel.IntervalSpec
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlin.math.abs
@@ -260,46 +265,11 @@ internal fun parseEditorDuration(raw: String): Int? =
 
 @Composable
 fun PulseTimerLogo(modifier: Modifier = Modifier) {
-    val lineColor = MaterialTheme.colorScheme.secondary
-    val stroke = 3.dp
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Canvas(modifier = Modifier.size(48.dp, 24.dp)) {
-            val strokePx = stroke.toPx()
-            drawLine(
-                color = lineColor,
-                start = Offset(0f, size.height * 0.65f),
-                end = Offset(size.width * 0.24f, size.height * 0.65f),
-                strokeWidth = strokePx
-            )
-            drawLine(
-                color = lineColor,
-                start = Offset(size.width * 0.24f, size.height * 0.65f),
-                end = Offset(size.width * 0.42f, size.height * 0.18f),
-                strokeWidth = strokePx
-            )
-            drawLine(
-                color = lineColor,
-                start = Offset(size.width * 0.42f, size.height * 0.18f),
-                end = Offset(size.width * 0.58f, size.height * 0.88f),
-                strokeWidth = strokePx
-            )
-            drawLine(
-                color = lineColor,
-                start = Offset(size.width * 0.58f, size.height * 0.88f),
-                end = Offset(size.width, size.height * 0.88f),
-                strokeWidth = strokePx
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "Timer",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
+    androidx.compose.foundation.Image(
+        painter = painterResource(com.pulsetimer.R.drawable.pulsetimer_logo),
+        contentDescription = "PulseTimer",
+        modifier = modifier.size(width = 161.dp, height = 47.dp)
+    )
 }
 
 /**

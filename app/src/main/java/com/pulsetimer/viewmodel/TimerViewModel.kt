@@ -96,6 +96,21 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSelectedTemplate() { selectedTemplateId.value = null }
 
     /**
+     * Интервалы конкретной тренировки для главного экрана.
+     *
+     * Отдельный Flow, а не [selectedTemplateIntervals]: редактор держит своё
+     * «выбранное» состояние, и главный экран не должен его перебивать.
+     * `null` — тренировки ещё нет (пустой список), Flow всё равно нужен:
+     * `collectAsStateWithLifecycle` не умеет работать с nullable-источником.
+     */
+    fun intervalsForTemplate(templateId: Long?): Flow<List<IntervalEntity>> =
+        if (templateId == null) {
+            flowOf(emptyList())
+        } else {
+            dao.getIntervalsByTemplateId(templateId)
+        }
+
+    /**
      * Проверяет, есть ли у шаблона интервалы, до запуска сервиса.
      * Возвращает `false` и при пустом списке, и при ошибке БД — в обоих случаях
      * запускать таймер не имеет смысла, пользователю покажем Snackbar.

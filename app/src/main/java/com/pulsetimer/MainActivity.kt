@@ -37,11 +37,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.speech.SpeechEngine
 import com.pulsetimer.ui.navigation.Screen
+import com.pulsetimer.ui.screen.AppSettingsModal
 import com.pulsetimer.ui.screen.EditorScreen
 import com.pulsetimer.ui.screen.ExecutionScreen
 import com.pulsetimer.ui.screen.LegalConsentScreen
@@ -50,7 +50,6 @@ import com.pulsetimer.ui.screen.LaunchAnimationScreen
 import com.pulsetimer.ui.screen.MainScreen
 import com.pulsetimer.ui.screen.OnboardingScreen
 import com.pulsetimer.ui.screen.SessionDetailScreen
-import com.pulsetimer.ui.screen.SettingsScreen
 import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -194,6 +193,13 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val navController = rememberNavController()
 
+                        // Настройки приложения — модальное окно поверх текущего
+                        // экрана. Живёт на уровне активности, а не отдельным
+                        // маршрутом: так главный экран остаётся виден за
+                        // затемнением, а слой обучения (он выше) подсвечивает
+                        // элементы в том же окне.
+                        var showAppSettings by rememberSaveable { mutableStateOf(false) }
+
                         // startDestination фиксируем на момент первой композиции.
                         // Иначе Navigation Compose пересоздаст граф при смене
                         // флага согласия и сбросит стек.
@@ -275,7 +281,7 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate("${Screen.Editor.route}/$templateId")
                                     },
                                     onSettingsClick = {
-                                        navController.navigate(Screen.Settings.route)
+                                        showAppSettings = true
                                     }
                                 )
                             }
@@ -313,36 +319,7 @@ class MainActivity : ComponentActivity() {
                                     tutorial = tutorial,
                                     templateId = templateId,
                                     onBack = { navController.popBackStack() },
-                                    onSettings = { navController.navigate(Screen.Settings.route) }
-                                )
-                            }
-
-                            dialog(Screen.Settings.route) {
-                                SettingsScreen(
-                                    tutorial = tutorial,
-                                    onBack = { navController.popBackStack() },
-                                    onShowOnboarding = {
-                                        navController.navigate(Screen.Onboarding.route)
-                                    },
-                                    onOpenPrivacy = {
-                                        navController.navigate(
-                                            Screen.LegalDocument.routeFor(
-                                                Screen.LegalDocument.TYPE_PRIVACY
-                                            )
-                                        )
-                                    },
-                                    onOpenTerms = {
-                                        navController.navigate(
-                                            Screen.LegalDocument.routeFor(
-                                                Screen.LegalDocument.TYPE_TERMS
-                                            )
-                                        )
-                                    },
-                                    onOpenSessionDetail = { logId ->
-                                        navController.navigate(
-                                            Screen.SessionDetail.routeFor(logId)
-                                        )
-                                    }
+                                    onSettings = { showAppSettings = true }
                                 )
                             }
 
@@ -370,6 +347,35 @@ class MainActivity : ComponentActivity() {
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+                        }
+
+                        if (showAppSettings) {
+                            AppSettingsModal(
+                                tutorial = tutorial,
+                                onBack = { showAppSettings = false },
+                                onShowOnboarding = {
+                                    navController.navigate(Screen.Onboarding.route)
+                                },
+                                onOpenPrivacy = {
+                                    navController.navigate(
+                                        Screen.LegalDocument.routeFor(
+                                            Screen.LegalDocument.TYPE_PRIVACY
+                                        )
+                                    )
+                                },
+                                onOpenTerms = {
+                                    navController.navigate(
+                                        Screen.LegalDocument.routeFor(
+                                            Screen.LegalDocument.TYPE_TERMS
+                                        )
+                                    )
+                                },
+                                onOpenSessionDetail = { logId ->
+                                    navController.navigate(
+                                        Screen.SessionDetail.routeFor(logId)
+                                    )
+                                }
+                            )
                         }
                     }
 
