@@ -2,20 +2,25 @@ package com.pulsetimer.ui.screen
 
 import android.content.Intent
 import android.webkit.WebView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,23 +29,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.navigation.Screen
+import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.util.MarkdownRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Просмотр юридического документа (макет `128:3109`).
+ *
+ * Шапка с кнопкой «назад», названием и подписью, текст документа в карточке 18,
+ * строка «Полный текст на сайте» и футер: outlined «Открыть в браузере» плюс
+ * текстовый возврат к документам. HTML строится на токенах текущей темы, поэтому
+ * документ читаем и в светлой, и в тёмной схеме.
+ */
 @Composable
 fun LegalDocumentScreen(
     type: String,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val colors = MaterialTheme.pulseColors
     val title = when (type) {
         Screen.LegalDocument.TYPE_TERMS -> "Пользовательское соглашение"
         else -> "Политика конфиденциальности"
@@ -70,57 +89,137 @@ fun LegalDocumentScreen(
         }
     }
 
-    val bg = MaterialTheme.colorScheme.background
-    val surface = MaterialTheme.colorScheme.surface
-    val onBg = MaterialTheme.colorScheme.onBackground
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val primary = MaterialTheme.colorScheme.primary
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, githubUrl.toUri())
-                            )
-                        }
-                    }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Открыть на GitHub"
-                        )
-                    }
-                }
-            )
+    fun openInBrowser() {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, githubUrl.toUri()))
         }
-    ) { padding ->
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.screenBackground)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(colors.inset)
+                    .clickable(role = Role.Button, onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Назад",
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Локальная копия документа",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp)
         ) {
-            val currentHtml = html
-            if (currentHtml == null) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            } else {
-                HtmlViewer(
-                    html = currentHtml,
-                    backgroundColor = bg,
-                    surfaceColor = surface,
-                    textColor = onBg,
-                    mutedColor = onSurfaceVariant,
-                    accentColor = primary,
-                    modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.card)
+                    .padding(20.dp)
+            ) {
+                val currentHtml = html
+                if (currentHtml == null) {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                } else {
+                    HtmlViewer(
+                        html = currentHtml,
+                        backgroundColor = colors.card,
+                        surfaceColor = colors.inset,
+                        textColor = colors.textPrimary,
+                        mutedColor = colors.textSecondary,
+                        accentColor = colors.accent,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(colors.inset)
+                .clickable(role = Role.Button, onClick = ::openInBrowser)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Полный текст на сайте",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "Открыть",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.accent
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PulseOutlinedButton(
+                text = "Открыть в браузере",
+                onClick = ::openInBrowser,
+                modifier = Modifier.fillMaxWidth(),
+                height = 52.dp
+            )
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable(role = Role.Button, onClick = onBack)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Назад к документам",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
                 )
             }
         }
@@ -196,21 +295,21 @@ private fun buildHtmlDocument(
     font-size: 15px;
     line-height: 1.55;
     margin: 0;
-    padding: 16px 18px 48px 18px;
+    padding: 0;
     word-wrap: break-word;
     overflow-wrap: break-word;
   }
-  h1 { font-size: 22px; margin: 24px 0 12px; color: $text; }
-  h2 { font-size: 18px; margin: 22px 0 10px; color: $text; }
+  h1 { font-size: 20px; margin: 8px 0 12px; color: $text; }
+  h2 { font-size: 17px; margin: 22px 0 10px; color: $text; }
   h3 { font-size: 16px; margin: 18px 0 8px; color: $text; }
   h4, h5, h6 { font-size: 15px; margin: 14px 0 6px; color: $text; }
-  p { margin: 10px 0; }
-  ul { padding-left: 22px; margin: 10px 0; }
+  p { margin: 10px 0; color: $muted; }
+  ul { padding-left: 22px; margin: 10px 0; color: $muted; }
   li { margin: 4px 0; }
   hr { border: none; border-top: 1px solid $muted; opacity: 0.4; margin: 22px 0; }
   a { color: $accent; text-decoration: none; word-break: break-all; }
-  code { background: $surface; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
-  pre { background: $surface; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+  code { background: $surface; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+  pre { background: $surface; padding: 12px; border-radius: 12px; overflow-x: auto; font-size: 13px; }
   pre code { background: transparent; padding: 0; }
   table { border-collapse: collapse; margin: 12px 0; width: 100%; font-size: 14px; }
   th, td { border: 1px solid $muted; padding: 8px 10px; text-align: left; vertical-align: top; }
