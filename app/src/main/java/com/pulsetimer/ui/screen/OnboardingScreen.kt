@@ -1,13 +1,7 @@
 package com.pulsetimer.ui.screen
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,152 +19,168 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.pulsetimer.ui.component.PulsePrimaryButton
+import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.component.PulseTimerLogo
+import com.pulsetimer.ui.theme.INTERVAL_COLOR_BERRY
+import com.pulsetimer.ui.theme.INTERVAL_COLOR_GOLD
+import com.pulsetimer.ui.theme.INTERVAL_COLOR_MINT
+import com.pulsetimer.ui.theme.PulseTimerColors
+import com.pulsetimer.ui.theme.WorkoutIcons
+import com.pulsetimer.ui.theme.intervalTone
+import com.pulsetimer.ui.theme.pulseColors
 import kotlinx.coroutines.launch
 
-private enum class OnboardingVisual {
-    Welcome,
-    TemplateCreation,
-    IntervalSetup,
-    WorkoutRun,
-    SettingsShowcase
-}
+/**
+ * Цвет шага онбординга. В макетах у каждого шага свой акцент: точки пунктов и
+ * активная точка индикатора красятся им же, поэтому семьи, а не конкретный цвет.
+ */
+private enum class StepAccent { ACCENT, BERRY, MINT, GOLD }
 
-private data class OnboardingPage(
+/** Превью шага: мини-панель вместо иллюстрации. */
+private enum class StepPreview { BRAND, TEMPLATES, INTERVALS, WORKOUT, SETTINGS }
+
+private data class OnboardingStep(
     val title: String,
     val description: String,
     val bullets: List<String>,
-    val accent: Color,
-    val visual: OnboardingVisual
+    val accent: StepAccent,
+    val preview: StepPreview
 )
 
-private val onboardingPages = listOf(
-    OnboardingPage(
-        title = "Добро пожаловать в PulseTimer",
-        description = "Интервальный таймер для тренировок с полностью локальным хранением данных.",
+/** Пять шагов из макетов `128:2394…128:2720`. */
+private val onboardingSteps = listOf(
+    OnboardingStep(
+        title = "Добро пожаловать",
+        description = "Интервальный таймер, который работает без интернета и рекламы.",
         bullets = listOf(
             "Работает без интернета",
-            "Без рекламы, подписок и встроенных покупок",
-            "Данные остаются только на устройстве"
+            "Без рекламы и подписок",
+            "Данные остаются на устройстве"
         ),
-        accent = Color(0xFF007AFF),
-        visual = OnboardingVisual.Welcome
+        accent = StepAccent.ACCENT,
+        preview = StepPreview.BRAND
     ),
-    OnboardingPage(
+    OnboardingStep(
         title = "Создавайте шаблоны",
-        description = "На главном экране нажмите «Добавить тренировку» — основа готова за секунды.",
+        description = "Тренировка с нуля за пару минут: значок, название, интервалы.",
         bullets = listOf(
-            "Выберите эмодзи и название",
-            "Добавьте описание для себя",
-            "В комплекте уже есть «Табата» и «Круговая»"
+            "Выберите значок и название",
+            "Добавьте описание",
+            "В комплекте «Табата» и «Круговая»"
         ),
-        accent = Color(0xFF34C759),
-        visual = OnboardingVisual.TemplateCreation
+        accent = StepAccent.BERRY,
+        preview = StepPreview.TEMPLATES
     ),
-    OnboardingPage(
+    OnboardingStep(
         title = "Настраивайте интервалы",
-        description = "Добавляйте фазы, редактируйте существующие и меняйте их порядок. Изменения сохраняются автоматически.",
+        description = "У каждой фазы свой цвет, фон и музыка.",
         bullets = listOf(
-            "Настраивайте название, длительность и цвет фазы",
-            "Перемещайте интервалы в нужной последовательности",
-            "Выбирайте фон и музыку для тренировки или отдельной фазы"
+            "Длительность от 1 до 3600 секунд",
+            "Порядок меняется перетаскиванием",
+            "Фон и музыка — для тренировки и фазы"
         ),
-        accent = Color(0xFFFF9500),
-        visual = OnboardingVisual.IntervalSetup
+        accent = StepAccent.MINT,
+        preview = StepPreview.INTERVALS
     ),
-    OnboardingPage(
+    OnboardingStep(
         title = "Запускайте тренировку",
-        description = "Нажмите «СТАРТ» — таймер продолжит работать даже в фоне и при выключенном экране.",
+        description = "Таймер продолжает работать в фоне и при выключенном экране.",
         bullets = listOf(
             "Управление из шторки уведомлений",
             "Голосовые подсказки и вибрация",
-            "Свайп влево/вправо между интервалами"
+            "Свайп между интервалами"
         ),
-        accent = Color(0xFFFF3B30),
-        visual = OnboardingVisual.WorkoutRun
+        accent = StepAccent.GOLD,
+        preview = StepPreview.WORKOUT
     ),
-    OnboardingPage(
+    OnboardingStep(
         title = "Настройте под себя",
-        description = "Звук, голос, вибрация, тема и анимации — всё регулируется в одном месте.",
+        description = "Звук, вибрация, тема и анимации — в одном месте.",
         bullets = listOf(
-            "3 уровня силы вибрации и 4 паттерна на интервал",
-            "6 встроенных сигналов и свой файл с выбором фрагмента",
-            "7 вариантов анимации смены интервала"
+            "3 профиля вибрации на тренировку",
+            "6 сигналов и свой файл",
+            "7 вариантов смены интервала"
         ),
-        accent = Color(0xFFAF52DE),
-        visual = OnboardingVisual.SettingsShowcase
+        accent = StepAccent.ACCENT,
+        preview = StepPreview.SETTINGS
     )
 )
 
+/** Цвет акцента шага из палитры текущей темы. */
+private fun PulseTimerColors.accentOf(accent: StepAccent): Color = when (accent) {
+    StepAccent.ACCENT -> this.accent
+    StepAccent.BERRY -> berry
+    StepAccent.MINT -> mint
+    StepAccent.GOLD -> gold
+}
+
+/**
+ * Онбординг: пять шагов, счётчик, точки-индикатор и одна primary.
+ *
+ * Радиальные градиенты и эмодзи-иллюстрации из прежней версии убраны: превью
+ * шага — мини-панели из тех же токенов, что и настоящие экраны.
+ */
 @Composable
 fun OnboardingScreen(
     onComplete: () -> Unit,
     onSkip: () -> Unit
 ) {
-    val pagerState = rememberPagerState(pageCount = { onboardingPages.size })
+    val colors = MaterialTheme.pulseColors
+    val pagerState = rememberPagerState(pageCount = { onboardingSteps.size })
     val scope = rememberCoroutineScope()
-    val isLastPage = pagerState.currentPage == onboardingPages.size - 1
-    val isFirstPage = pagerState.currentPage == 0
-
-    val progress by animateFloatAsState(
-        targetValue = (pagerState.currentPage + 1f) / onboardingPages.size,
-        animationSpec = tween(durationMillis = 300),
-        label = "onboarding_progress"
-    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.screenBackground)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        // Верх: счётчик шага и «Пропустить».
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Шаг ${pagerState.currentPage + 1} из ${onboardingPages.size}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "${(pagerState.currentPage + 1).toString().padStart(2, '0')} / " +
+                    onboardingSteps.size.toString().padStart(2, '0'),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onSkip) {
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable(role = Role.Button, onClick = onSkip)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
                     text = "Пропустить",
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary
                 )
             }
         }
-
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-        )
 
         HorizontalPager(
             state = pagerState,
@@ -178,58 +188,39 @@ fun OnboardingScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) { page ->
-            OnboardingPageContent(page = onboardingPages[page])
+            OnboardingPageContent(step = onboardingSteps[page])
         }
 
-        Row(
+        // Низ: индикатор из пяти точек и primary 56.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            horizontalArrangement = Arrangement.Center
+                .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            repeat(onboardingPages.size) { index ->
-                val isActive = pagerState.currentPage == index
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isActive) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                        )
-                        .size(if (isActive) 10.dp else 8.dp)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!isFirstPage) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(
-                        text = "Назад",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                onboardingSteps.forEachIndexed { index, step ->
+                    val active = index == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .width(if (active) 24.dp else 8.dp)
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (active) colors.accentOf(step.accent) else colors.border
+                            )
                     )
                 }
             }
-            Button(
+            val isLast = pagerState.currentPage == onboardingSteps.lastIndex
+            PulsePrimaryButton(
+                text = if (isLast) "Начать" else "Далее",
                 onClick = {
-                    if (isLastPage) {
+                    if (isLast) {
                         onComplete()
                     } else {
                         scope.launch {
@@ -237,282 +228,349 @@ fun OnboardingScreen(
                         }
                     }
                 },
-                modifier = Modifier
-                    .weight(if (isFirstPage) 1f else 2f)
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(
-                    text = if (isLastPage) "Начать тренировки" else "Далее",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
+/** Содержимое шага: превью-панель, заголовок, описание и пункты с точками. */
 @Composable
-private fun OnboardingPageContent(page: OnboardingPage) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        OnboardingVisualBox(visual = page.visual, accent = page.accent)
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        Text(
-            text = page.title,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onBackground
+private fun OnboardingPageContent(step: OnboardingStep) {
+    val colors = MaterialTheme.pulseColors
+    Column(modifier = Modifier.fillMaxSize()) {
+        StepPreviewPanel(
+            preview = step.preview,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp)
         )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = page.description,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 22.sp
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            page.bullets.forEach { bullet ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(page.accent)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = bullet,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        lineHeight = 20.sp
-                    )
+            Text(
+                text = step.title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary
+            )
+            Text(
+                text = step.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary
+            )
+            Column(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                step.bullets.forEach { bullet ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentOf(step.accent))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = bullet,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/** Мини-панель шага: показывает, о чём речь, на тех же токенах, что и экраны. */
 @Composable
-private fun OnboardingVisualBox(
-    visual: OnboardingVisual,
-    accent: Color
-) {
-    val pulse = rememberInfiniteTransition(label = "onboarding_pulse")
-    val scale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
+private fun StepPreviewPanel(preview: StepPreview, modifier: Modifier = Modifier) {
+    when (preview) {
+        StepPreview.BRAND -> BrandPreview(modifier)
+        StepPreview.TEMPLATES -> TemplatesPreview(modifier)
+        StepPreview.INTERVALS -> IntervalsPreview(modifier)
+        StepPreview.WORKOUT -> WorkoutPreview(modifier)
+        StepPreview.SETTINGS -> SettingsPreview(modifier)
+    }
+}
 
+/** Шаг 1: панель бренда с логотипом. */
+@Composable
+private fun BrandPreview(modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier
-            .size(200.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.35f),
-                        accent.copy(alpha = 0.06f)
-                    )
-                )
-            ),
+        modifier = modifier
+            .height(140.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.pulseColors.card),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(150.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-        ) {
-            when (visual) {
-                OnboardingVisual.Welcome -> WelcomeVisual()
-                OnboardingVisual.TemplateCreation -> TemplateVisual()
-                OnboardingVisual.IntervalSetup -> IntervalVisual()
-                OnboardingVisual.WorkoutRun -> TimerVisual(accent)
-                OnboardingVisual.SettingsShowcase -> SettingsVisual(accent)
-            }
-        }
+        PulseTimerLogo()
     }
 }
 
+/** Шаг 2: три плитки шаблонов — как в карточке на главном экране. */
 @Composable
-private fun WelcomeVisual() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+private fun TemplatesPreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("⏱️", fontSize = 56.sp)
-        Text(
-            text = "PulseTimer",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+        TemplatePreviewTile(
+            icon = WorkoutIcons.vector(WorkoutIcons.DUMBBELL),
+            title = "Табата",
+            meta = "8 раундов",
+            modifier = Modifier.weight(1f)
+        )
+        TemplatePreviewTile(
+            icon = WorkoutIcons.vector(WorkoutIcons.TIMER),
+            title = "Круговая",
+            meta = "5 фаз",
+            modifier = Modifier.weight(1f)
+        )
+        TemplatePreviewTile(
+            icon = Icons.Default.Add,
+            title = "Своя",
+            meta = "с нуля",
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
 @Composable
-private fun TemplateVisual() {
+private fun TemplatePreviewTile(
+    icon: ImageVector,
+    title: String,
+    meta: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(colors.inset)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("🏋️", fontSize = 40.sp)
-        Text(
-            text = "Табата",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.purple,
+            modifier = Modifier.size(24.dp)
         )
         Text(
-            text = "20/10 × 8",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary
+        )
+        Text(
+            text = meta,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
         )
     }
 }
 
+/** Шаг 3: три строки интервалов на тинте своего цвета. */
 @Composable
-private fun IntervalVisual() {
+private fun IntervalsPreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IntervalChip("Работа", "20с", Color(0xFFFF3B30))
-        IntervalChip("Отдых", "10с", Color(0xFF007AFF))
-        IntervalChip("Работа", "20с", Color(0xFFFF3B30))
+        IntervalPreviewRow(name = "Подготовка", time = "10 с", colorHex = INTERVAL_COLOR_GOLD)
+        IntervalPreviewRow(name = "Работа", time = "20 с", colorHex = INTERVAL_COLOR_BERRY)
+        IntervalPreviewRow(name = "Отдых", time = "10 с", colorHex = INTERVAL_COLOR_MINT)
     }
 }
 
 @Composable
-private fun IntervalChip(name: String, duration: String, color: Color) {
+private fun IntervalPreviewRow(name: String, time: String, colorHex: String) {
+    val tone = MaterialTheme.pulseColors.intervalTone(colorHex)
     Row(
         modifier = Modifier
-            .width(108.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.25f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(tone.container)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = name,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color
+            style = MaterialTheme.typography.titleSmall,
+            color = tone.content,
+            modifier = Modifier.weight(1f)
         )
         Text(
-            text = duration,
-            fontSize = 10.sp,
-            color = color
+            text = time,
+            style = MaterialTheme.typography.titleSmall,
+            color = tone.content
         )
     }
 }
 
+/** Шаг 4: фаза, таймер, прогресс и три кнопки управления. */
 @Composable
-private fun TimerVisual(accent: Color) {
+private fun WorkoutPreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
     Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "03:45",
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Работа",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.berryOnContainer
+            )
+            Box(
+                modifier = Modifier
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.border)
+            )
+            Text(
+                text = "3 из 8",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+        }
+        Text(
+            text = "00:14",
+            style = MaterialTheme.typography.headlineLarge,
+            color = colors.textPrimary
+        )
+        PulseProgressBar(progress = 0.6f, color = colors.berryOnContainer)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.3f))
-            )
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.3f))
-            )
+            PreviewCircle(container = colors.inset) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            PreviewCircle(container = colors.accent, size = 40.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 12.dp)
+                            .clip(CircleShape)
+                            .background(colors.onAccent)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 12.dp)
+                            .clip(CircleShape)
+                            .background(colors.onAccent)
+                    )
+                }
+            }
+            PreviewCircle(container = colors.inset) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SettingsVisual(accent: Color) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+private fun PreviewCircle(
+    container: Color,
+    size: Dp = 32.dp,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(container),
+        contentAlignment = Alignment.Center
     ) {
-        SettingsRow("Звук", true, accent)
-        SettingsRow("Голос", true, accent)
-        SettingsRow("Вибрация", false, accent)
+        content()
+    }
+}
+
+/** Шаг 5: мини-панель настроек — строки с тумблерами. */
+@Composable
+private fun SettingsPreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PreviewSettingRow(label = "Звук", checked = true)
+        PreviewSettingRow(label = "Вибрация", checked = true)
+        PreviewSettingRow(label = "Тема", checked = false)
     }
 }
 
 @Composable
-private fun SettingsRow(label: String, checked: Boolean, accent: Color) {
+private fun PreviewSettingRow(label: String, checked: Boolean) {
+    val colors = MaterialTheme.pulseColors
     Row(
-        modifier = Modifier.width(108.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(colors.accent)
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = label,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
         )
         Box(
             modifier = Modifier
-                .width(26.dp)
-                .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(
-                    if (checked) accent
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                )
-        )
+                .width(44.dp)
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(if (checked) colors.accent else colors.border),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(3.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (checked) colors.onAccent else colors.textSecondary)
+            )
+        }
     }
 }
