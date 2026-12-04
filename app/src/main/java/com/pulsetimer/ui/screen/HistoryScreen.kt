@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,7 +134,7 @@ fun HistoryScreen(
             }
         }
         Text(
-            text = "Свайп влево — удалить запись, тап — подробности",
+            text = "Тап по записи — подробности, ⋮ — удалить",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
             modifier = Modifier
@@ -356,16 +358,42 @@ private fun HistoryRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colors.textSecondary,
+        HistoryRecordMenu(onDelete = onDelete)
+    }
+}
+
+/** Меню записи: единственное действие — удалить её из истории. */
+@Composable
+private fun HistoryRecordMenu(onDelete: () -> Unit) {
+    val colors = MaterialTheme.pulseColors
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Box(
             modifier = Modifier
                 .size(48.dp)
                 .clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button, onClick = onDelete)
-                .padding(12.dp)
-        )
+                .clickable(role = Role.Button) { expanded = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Действия с записью",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text("Удалить тренировку", color = colors.berryOnContainer) },
+                onClick = {
+                    expanded = false
+                    onDelete()
+                }
+            )
+        }
     }
 }
 
