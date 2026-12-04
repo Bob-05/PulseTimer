@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -19,8 +20,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -29,17 +28,16 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.pulsetimer.ui.theme.pulseColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val LaunchBackground = Color(0xFF0B0B0B)
-private val Accent = Color(0xFFA6C4B1)
-private val WorkColor = Color(0xFFFF3B30)
-private val RestColor = Color(0xFF007AFF)
+private const val LAUNCH_ANIMATION_MILLIS = 1_600
 
 @Composable
 fun LaunchAnimationScreen(onFinished: () -> Unit) {
+    val colors = MaterialTheme.pulseColors
     val needleAngle = remember { Animatable(-30f) }
     val waveProgress = remember { Animatable(0f) }
     val ringProgress = remember { Animatable(0f) }
@@ -88,7 +86,7 @@ fun LaunchAnimationScreen(onFinished: () -> Unit) {
                 )
             }
 
-            delay(1600)
+            delay(LAUNCH_ANIMATION_MILLIS.toLong())
             currentOnFinished.value()
         }
     }
@@ -96,14 +94,14 @@ fun LaunchAnimationScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LaunchBackground)
+            .background(colors.screenBackground)
             .graphicsLayer { alpha = fade.value },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val progress = ringProgress.value
             drawCircle(
-                color = Accent.copy(alpha = 0.6f * (1f - progress)),
+                color = colors.accent.copy(alpha = 0.6f * (1f - progress)),
                 radius = (60f + 100f * progress).dp.toPx(),
                 center = Offset(size.width / 2f, size.height / 2f),
                 style = Stroke(width = 1.5.dp.toPx())
@@ -150,11 +148,7 @@ fun LaunchAnimationScreen(onFinished: () -> Unit) {
 
                 drawPath(
                     path = visiblePath,
-                    brush = Brush.linearGradient(
-                        colors = listOf(WorkColor, RestColor),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, 0f)
-                    ),
+                    color = colors.accent,
                     style = Stroke(
                         width = 4.dp.toPx(),
                         cap = StrokeCap.Round,
@@ -173,14 +167,14 @@ fun LaunchAnimationScreen(onFinished: () -> Unit) {
                         rotationZ = needleAngle.value
                         transformOrigin = TransformOrigin(0f, 0.5f)
                     }
-                    .background(Color.White, CircleShape)
+                    .background(colors.textPrimary, CircleShape)
             )
 
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(12.dp)
-                    .background(Color.White, CircleShape)
+                    .background(colors.textPrimary, CircleShape)
             )
         }
     }

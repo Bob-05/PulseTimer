@@ -76,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -87,14 +86,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -104,6 +100,7 @@ import com.pulsetimer.ui.component.PulseKpiTile
 import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.EXECUTION_START_DELAY_MILLIS
@@ -600,8 +597,9 @@ private fun PhaseFullScreen(
     onSkip: () -> Unit,
     onPrevious: () -> Unit
 ) {
-    // parseColor не должен пересчитываться раз в секунду вместе с timeRemaining.
-    val phaseColor = remember(phase.colorHex) { parseColor(phase.colorHex) }
+    // Цвет фазы — семейство интервала из палитры, а не разбор строки:
+    // тинты и акценты фаз уже нормализованы в `Theme.kt`.
+    val phaseColor = MaterialTheme.pulseColors.intervalColor(phase.colorHex)
 
     val entryProgress = remember(phase.index) {
         Animatable(if (animateInitialEntry) 0f else 1f)
@@ -619,13 +617,6 @@ private fun PhaseFullScreen(
     }
 
     val density = LocalDensity.current
-    val containerWidthPx = LocalWindowInfo.current.containerSize.width
-    val screenWidthDp = with(density) { containerWidthPx.toDp().value }
-
-    // Размер шрифта зависит только от ширины контейнера — запоминаем.
-    val timerFontSize = remember(screenWidthDp) {
-        ((screenWidthDp - 48f) / 3.6f).coerceIn(56f, 120f).sp
-    }
     val canGoPrevious = phase.index > 0
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -971,12 +962,6 @@ private fun AnimatedPhaseBackground(color: Color) {
                 .background(color.copy(alpha = 0.12f))
         )
     }
-}
-
-fun parseColor(hex: String): Color = try {
-    Color(hex.toColorInt())
-} catch (e: Exception) {
-    Color(0xFF007AFF)
 }
 
 fun formatTime(seconds: Int): String {

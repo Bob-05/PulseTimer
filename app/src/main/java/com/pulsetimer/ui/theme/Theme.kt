@@ -131,26 +131,8 @@ data class PulseTimerColors(
     val themePreviewSurfaceDark: Color,
     val themePreviewAccentDark: Color
 ) {
-    // Имена прежней палитры. Экраны переводятся на новые токены по одному;
-    // после переноса эти свойства удаляются и не должны использоваться в
-    // новом коде.
-    val workoutCard: Color get() = card
-    val intervalList: Color get() = inset
-    val onInterval: Color get() = textPrimary
-    val intervalGreen: Color get() = mint
-    val intervalRed: Color get() = berry
-    val intervalBlue: Color get() = purple
-    val intervalYellow: Color get() = gold
-    val intervalPurple: Color get() = purple
-    val logoLineStart: Color get() = berry
-    val logoLineEnd: Color get() = purple
-    val logoText: Color get() = purple
-    val gear: Color get() = textSecondary
-    val trash: Color get() = berry
-    val pagerArrowDisabled: Color get() = textSecondary
-    val startTextStart: Color get() = onAccent
-    val startTextMiddle: Color get() = onAccent
-    val startTextEnd: Color get() = onAccent
+    // Имена прежней палитры удалены: экраны переведены на новые токены,
+    // и алиасы больше никем не читаются.
 }
 
 private val DarkPulseColors = PulseTimerColors(
@@ -216,6 +198,17 @@ val MaterialTheme.pulseColors: PulseTimerColors
     @Composable
     @ReadOnlyComposable
     get() = LocalPulseTimerColors.current
+
+/**
+ * Форма нижнего листа: скругление 24 только сверху.
+ *
+ * `Shapes` Material 3 не умеет «только сверху», а сырой `RoundedCornerShape` в
+ * разметке запрещён, поэтому форма листа живёт рядом с остальными токенами.
+ */
+val MaterialTheme.sheetShape: RoundedCornerShape
+    @Composable
+    @ReadOnlyComposable
+    get() = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
 /** Четыре семейства цвета интервала — свотчи в настройках интервала. */
 const val INTERVAL_COLOR_BERRY = "#C34962"

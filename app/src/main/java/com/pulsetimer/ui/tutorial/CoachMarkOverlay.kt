@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,7 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -328,7 +326,7 @@ private fun CoachMarkTooltip(
     modifier: Modifier = Modifier
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(24.dp)
+    val shape = MaterialTheme.shapes.extraLarge
     Card(
         modifier = modifier
             .padding(horizontal = 8.dp)
@@ -369,7 +367,10 @@ private fun CoachMarkTooltip(
                                     .background(accent.copy(alpha = 0.14f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(text = emoji, fontSize = 20.sp)
+                                Text(
+                                    text = emoji,
+                                    style = MaterialTheme.typography.titleLarge
+                                )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                         }

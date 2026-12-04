@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pulsetimer.ui.theme.pulseColors
+import com.pulsetimer.ui.theme.sheetShape
 
 /**
  * Модальное окно приложения: затемнение, нижний лист и слоты содержимого
@@ -95,7 +96,7 @@ fun PulseTimerModal(
                 .graphicsLayer {
                     translationY = (1f - progress.value) * size.height
                 },
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = MaterialTheme.sheetShape,
             color = colors.screenBackground,
             contentColor = colors.textPrimary
         ) {
@@ -136,7 +137,7 @@ private fun SheetHandle() {
         Box(
             modifier = Modifier
                 .size(width = 56.dp, height = 5.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .clip(CircleShape)
                 .background(MaterialTheme.pulseColors.border)
         )
     }
