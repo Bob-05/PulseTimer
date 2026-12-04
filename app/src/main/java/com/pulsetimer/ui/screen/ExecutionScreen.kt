@@ -33,6 +33,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -62,6 +64,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -96,6 +100,12 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.ui.component.PulseKpiTile
+import com.pulsetimer.ui.component.PulseOutlinedButton
+import com.pulsetimer.ui.component.PulsePrimaryButton
+import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.theme.intervalTone
+import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.EXECUTION_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.LIGHT_TUTORIAL_SCRIM_ALPHA
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -105,6 +115,7 @@ import com.pulsetimer.ui.tutorial.TutorialTargetRegistry
 import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.util.formatShortTimestamp
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -117,10 +128,16 @@ fun ExecutionScreen(
     viewModel: TimerViewModel = viewModel(),
     templateId: Long,
     templateName: String,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    onOpenHistory: () -> Unit = onFinish
 ) {
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
+    val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
+    // Следующий интервал нужен подсказке «Далее» в центре экрана: сервис
+    // отдаёт только текущий, а список читается из базы по шаблону.
+    val intervals by viewModel.intervalsForTemplate(templateId)
+        .collectAsStateWithLifecycle(emptyList())
 
     val isFinished = timerState.isFinished && timerState.templateId == templateId
     val isReady = timerState.templateId == templateId &&
@@ -248,7 +265,10 @@ fun ExecutionScreen(
     if (isFinished) {
         CompletionScreen(
             templateName = timerState.templateName.ifEmpty { templateName },
+            log = sessionLogs.firstOrNull { log -> log.templateId == templateId },
+            totalIntervals = timerState.totalIntervals,
             onRepeat = { viewModel.startTimer(templateId, templateName) },
+            onHistory = onOpenHistory,
             onHome = onFinish
         )
         return
@@ -259,7 +279,7 @@ fun ExecutionScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0B0B0B))
+                    .background(MaterialTheme.pulseColors.screenBackground)
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -267,29 +287,24 @@ fun ExecutionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(text = "⚠️", fontSize = 64.sp)
                     Text(
                         text = "Не удалось загрузить тренировку",
-                        color = Color.White,
+                        color = MaterialTheme.pulseColors.textPrimary,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = "Возможно, в тренировке нет интервалов или произошла ошибка.",
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.pulseColors.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(
+                    PulseOutlinedButton(
+                        text = "Вернуться на главный",
                         onClick = onFinish,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.2f)
-                        )
-                    ) {
-                        Text("Вернуться на главный", color = Color.White)
-                    }
+                        height = 56.dp
+                    )
                 }
             }
             return
@@ -298,39 +313,20 @@ fun ExecutionScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0B0B0B)),
+                .background(MaterialTheme.pulseColors.screenBackground),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 3.dp
+            )
         }
         return
     }
 
-    val view = LocalView.current
-    val activity = remember(view) { view.context.findActivity() }
-    DisposableEffect(activity, view) {
-        val window = activity?.window
-        val previousColor = window?.statusBarColor
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val previousLight = controller?.isAppearanceLightStatusBars
-        onDispose {
-            if (window != null && previousColor != null) window.statusBarColor = previousColor
-            if (controller != null && previousLight != null) {
-                controller.isAppearanceLightStatusBars = previousLight
-            }
-        }
-    }
-    // parseColor: hex → Color. Не пересчитываем при каждой смене секунды.
-    val currentPhaseColor = remember(timerState.currentIntervalColor) {
-        parseColor(timerState.currentIntervalColor)
-    }
-    LaunchedEffect(currentPhaseColor, activity, view) {
-        val window = activity?.window ?: return@LaunchedEffect
-        window.statusBarColor = currentPhaseColor.toArgb()
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
-            currentPhaseColor.luminance() > 0.55f
-    }
-
+    // Статус-бар рисует тема (edge-to-edge): здесь его не перекрашиваем.
+    // Цвет фазы раньше уходил в `window.statusBarColor`, но на Android 15+
+    // это deprecated-API, а контраст иконок переключает `PulseTimerTheme`.
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { 56.dp.toPx() }
 
@@ -354,16 +350,8 @@ fun ExecutionScreen(
                 )
             }
     ) {
-        val smoothBg by animateColorAsState(
-            targetValue = currentPhaseColor,
-            label = "smooth_bg"
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(smoothBg)
-        )
-
+        // Фон фазы рисует сам экран фазы: ровный `screenBackground` плюс
+        // тинт семейства, если включены анимированные фоны.
         AnimatedContent(
             targetState = PhaseKey(
                 index = timerState.currentIntervalIndex,
@@ -386,6 +374,7 @@ fun ExecutionScreen(
                 timeRemaining = timerState.timeRemainingSeconds,
                 totalIntervals = timerState.totalIntervals,
                 isPaused = timerState.isPaused,
+                nextIntervalName = intervals.getOrNull(timerState.currentIntervalIndex + 1)?.name,
                 animatedBackgrounds = settings.animatedBackgrounds,
                 animateInitialEntry = !initialEntryCompleted && phase.index == 0,
                 tutorialTargets = tutorial.targets,
@@ -409,10 +398,14 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun CompletionScreen(
     templateName: String,
+    log: com.pulsetimer.data.entity.SessionLogEntity?,
+    totalIntervals: Int,
     onRepeat: () -> Unit,
+    onHistory: () -> Unit,
     onHome: () -> Unit
 ) {
-    val accent = Color(0xFFA6C4B1)
+    val colors = MaterialTheme.pulseColors
+    val accent = colors.mint
     val transition = rememberInfiniteTransition(label = "completion_pulse")
     val ringScale by transition.animateFloat(
         initialValue = 0.92f,
@@ -436,14 +429,9 @@ private fun CompletionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF21312B), Color(0xFF0B0B0B)),
-                    radius = 1_000f
-                )
-            )
+            .background(colors.screenBackground)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 28.dp, vertical = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -451,79 +439,82 @@ private fun CompletionScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                modifier = Modifier.size(190.dp),
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.mintContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = ringScale
-                            scaleY = ringScale
-                            alpha = ringAlpha
-                        }
-                        .background(accent, CircleShape)
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = colors.mint,
+                    modifier = Modifier.size(32.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(142.dp)
-                        .background(accent.copy(alpha = 0.16f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "✓",
-                        color = accent,
-                        fontSize = 76.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
-                text = "Поздравляем!",
-                color = Color.White,
+                text = templateName.ifBlank { "Тренировка" },
+                color = colors.textPrimary,
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = log?.let { entry -> formatShortTimestamp(entry.startedAt) }
+                    ?: "Тренировка окончена",
+                color = colors.textSecondary,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = templateName,
-                color = accent,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                text = formatTime(log?.totalDurationSeconds ?: 0),
+                color = colors.textPrimary,
+                style = MaterialTheme.typography.displayMedium,
                 textAlign = TextAlign.Center
             )
-            Text(
-                text = "Тренировка окончена",
-                color = Color.White.copy(alpha = 0.78f),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(36.dp))
-
-            Button(
-                onClick = onRepeat,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent,
-                    contentColor = Color(0xFF0B0B0B)
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PulseKpiTile(
+                    value = "${log?.completedIntervals ?: 0} из " +
+                        "${log?.totalIntervals ?: totalIntervals}",
+                    label = "Интервалов",
+                    container = colors.inset,
+                    modifier = Modifier.weight(1f)
                 )
-            ) {
-                Text("Повторить", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                PulseKpiTile(
+                    value = formatTime(log?.plannedDurationSeconds ?: 0),
+                    label = "План",
+                    container = colors.inset,
+                    modifier = Modifier.weight(1f)
+                )
             }
+            Spacer(Modifier.height(24.dp))
+            PulsePrimaryButton(
+                text = "Повторить тренировку",
+                onClick = onRepeat,
+                modifier = Modifier.fillMaxWidth(),
+                height = 56.dp
+            )
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onHome,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-            ) {
-                Text("На главный экран", fontSize = 16.sp)
+            PulseOutlinedButton(
+                text = "История",
+                onClick = onHistory,
+                modifier = Modifier.fillMaxWidth(),
+                height = 56.dp
+            )
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = onHome) {
+                Text(
+                    text = "Вернуться на главный экран",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
             }
         }
     }
@@ -600,6 +591,7 @@ private fun PhaseFullScreen(
     timeRemaining: Int,
     totalIntervals: Int,
     isPaused: Boolean,
+    nextIntervalName: String?,
     animatedBackgrounds: Boolean,
     animateInitialEntry: Boolean,
     tutorialTargets: TutorialTargetRegistry,
@@ -670,19 +662,30 @@ private fun PhaseFullScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.tutorialTarget(
-                        tutorialTargets,
-                        TutorialTargets.EXECUTION_CLOSE
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.pulseColors.inset)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose)
+                        .tutorialTarget(
+                            tutorialTargets,
+                            TutorialTargets.EXECUTION_CLOSE
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Close, "Закрыть",
-                        tint = Color.White, modifier = Modifier.size(32.dp)
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Закрыть",
+                        tint = MaterialTheme.pulseColors.textSecondary,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
-                Text(templateName, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = templateName,
+                    color = MaterialTheme.pulseColors.textPrimary,
+                    style = MaterialTheme.typography.titleSmall
+                )
                 Box(modifier = Modifier.size(48.dp))
             }
 
@@ -691,31 +694,55 @@ private fun PhaseFullScreen(
                     tutorialTargets,
                     TutorialTargets.EXECUTION_TIMER
                 ),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val tone = MaterialTheme.pulseColors.intervalTone(phase.colorHex)
                 Text(
                     text = phase.name,
-                    color = Color.White,
+                    color = tone.content,
                     style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Интервал ${phase.index + 1} из $totalIntervals",
-                    color = Color.White.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.bodyLarge
+                    color = MaterialTheme.pulseColors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(16.dp))
                 Text(
                     text = formatTime(timeRemaining),
-                    color = Color.White,
-                    fontSize = timerFontSize,
-                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.pulseColors.textPrimary,
+                    style = MaterialTheme.typography.displayLarge,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 1
                 )
+                PulseProgressBar(
+                    progress = if (totalIntervals > 0) {
+                        (phase.index + 1f) / totalIntervals
+                    } else {
+                        0f
+                    },
+                    color = tone.content
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = nextIntervalName ?: "Последний интервал",
+                        color = MaterialTheme.pulseColors.textPrimary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (nextIntervalName != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.pulseColors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
 
             Row(
@@ -728,63 +755,78 @@ private fun PhaseFullScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = onPrevious,
-                    enabled = canGoPrevious,
+                Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .background(
-                            Color.White.copy(alpha = if (canGoPrevious) 0.2f else 0.08f),
-                            CircleShape
-                        )
+                        .size(56.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.pulseColors.inset)
+                        .clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            enabled = canGoPrevious,
+                            onClick = onPrevious
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Предыдущий интервал",
-                        tint = Color.White.copy(alpha = if (canGoPrevious) 1f else 0.35f),
-                        modifier = Modifier.size(32.dp)
+                        tint = if (canGoPrevious) {
+                            MaterialTheme.pulseColors.textPrimary
+                        } else {
+                            MaterialTheme.pulseColors.textSecondary
+                        },
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = onPauseToggle,
-                    // Одна кнопка — две цели обучения: на паузе обучение «нажимает»
-                    // её, чтобы показать остановку отсчёта, а следующим шагом —
-                    // чтобы вернуть отсчёт. Свайп и тапы по слою до кнопки не
-                    // доходят, поэтому показывает процесс именно обучение.
+                Box(
                     modifier = Modifier
-                        .size(80.dp)
+                        .size(72.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.primary)
+                        // Одна кнопка — две цели обучения: на паузе обучение «нажимает»
+                        // её, чтобы показать остановку отсчёта, а следующим шагом —
+                        // чтобы вернуть отсчёт.
                         .tutorialTarget(tutorialTargets, TutorialTargets.EXECUTION_PAUSE)
                         .tutorialTarget(tutorialTargets, TutorialTargets.EXECUTION_RESUME)
-                        .background(Color.White.copy(alpha = 0.3f), CircleShape)
+                        .clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClick = onPauseToggle
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                         contentDescription = if (isPaused) "Продолжить" else "Пауза",
-                        tint = Color.White,
-                        modifier = Modifier.size(40.dp)
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(32.dp)
                     )
                 }
 
-                IconButton(
-                    onClick = onSkip,
+                Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .background(Color.White.copy(alpha = 0.2f), CircleShape)
+                        .size(56.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.pulseColors.inset)
+                        .clickable(
+                            role = androidx.compose.ui.semantics.Role.Button,
+                            onClick = onSkip
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Пропустить",
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
+                        tint = MaterialTheme.pulseColors.textPrimary,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
             Text(
-                text = "Свайп влево/вправо — перелистывание",
-                color = Color.White.copy(alpha = 0.6f),
-                style = MaterialTheme.typography.labelLarge,
+                text = "Свайп влево или вправо — перелистывание",
+                color = MaterialTheme.pulseColors.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.tutorialTarget(
                     tutorialTargets,
                     TutorialTargets.EXECUTION_SWIPE
@@ -911,36 +953,24 @@ private fun VideoPhaseBackground(uri: String, isPaused: Boolean, fallbackColor: 
 
 @Composable
 private fun StaticPhaseBackground(color: Color) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(colors = listOf(color, Color(0xFF0B0B0B))))
-    )
+    Box(Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground))
 }
 
+/**
+ * Анимированный фон — не градиент, а медленная пульсация тинта фазы поверх
+ * `screenBackground`: на OLED тени и свечение не видны, а градиент запрещён
+ * дизайн-системой. Включение галочки «Анимированные фоны» добавляет мягкий
+ * оттенок фазы, выключение — ровный фон.
+ */
 @Composable
 private fun AnimatedPhaseBackground(color: Color) {
-    val infiniteTransition = rememberInfiniteTransition(label = "workout_background")
-    val progress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 240f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8_000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "background_gradient"
-    )
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(color, Color(0xFF0B0B0B)),
-                    startY = progress,
-                    endY = 1_100f + progress
-                )
-            )
-    )
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(color.copy(alpha = 0.12f))
+        )
+    }
 }
 
 fun parseColor(hex: String): Color = try {

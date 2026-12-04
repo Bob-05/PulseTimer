@@ -150,16 +150,17 @@ object TutorialSteps {
                 actionLabel = "Открыть интервалы"
             )
         )
-        // --- Редактор: параметры тренировки и интервалы ---
-        add(editorTemplateStep)
-        add(editorIntervalStep)
-        add(editorAddIntervalStep)
+        // --- Модалка «Интервалы»: строки, действия и добавление ---
+        add(intervalsRowStep)
+        add(intervalsActionsStep)
+        add(intervalsAddStep)
         add(
             TutorialStep(
-                targetKey = TutorialTargets.EDITOR_BACK,
+                targetKey = TutorialTargets.INTERVALS_CLOSE,
                 emoji = "↩️",
                 title = "Вернёмся к списку",
-                text = "Редактор посмотрели — возвращаюсь на главный экран.",
+                text = "Интервалы посмотрели — закрываю лист и возвращаюсь на " +
+                    "главный экран.",
                 pressTarget = true,
                 actionLabel = "К списку тренировок"
             )
@@ -245,32 +246,33 @@ object TutorialSteps {
     }
 
     /**
-     * Шаги про редактор, общие для тура и для подсказок при первом заходе:
-     * рассказ про параметры тренировки, интервалы и кнопку добавления должен
-     * совпадать, иначе две версии одного текста расходятся при первой же правке.
+     * Шаги про модалку «Интервалы», общие для тура и для подсказок при первом
+     * заходе: рассказ про перетаскивание, меню ⋮ и пресеты должен совпадать,
+     * иначе две версии одного текста расходятся при первой же правке.
      */
-    private val editorTemplateStep = TutorialStep(
-        targetKey = TutorialTargets.EDITOR_TEMPLATE,
-        emoji = "🎛",
-        title = "Параметры тренировки",
-        text = "Значок, название, описание, фон (картинка или видео) и общая " +
-            "музыка всей тренировки. Кнопки «Сохранить» нет — пишется сразу."
-    )
-
-    private val editorIntervalStep = TutorialStep(
-        targetKey = TutorialTargets.EDITOR_INTERVAL,
+    private val intervalsRowStep = TutorialStep(
+        targetKey = TutorialTargets.INTERVALS_ROW,
         emoji = "🧱",
         title = "Интервалы",
-        text = "Карточка сворачивается до названия и времени. Перетащите её за " +
-            "ручку справа, чтобы изменить порядок, или раскройте шевроном настройки."
+        text = "Строка показывает название и время интервала. Перетащите её за " +
+            "ручку слева, чтобы изменить порядок, или нажмите, чтобы открыть " +
+            "настройки интервала."
     )
 
-    private val editorAddIntervalStep = TutorialStep(
-        targetKey = TutorialTargets.EDITOR_ADD_INTERVAL,
+    private val intervalsActionsStep = TutorialStep(
+        targetKey = TutorialTargets.INTERVALS_ACTIONS,
+        emoji = "⧉",
+        title = "Правка и копирование",
+        text = "Кнопка «⋮» открывает действия: изменить, дублировать, " +
+            "переместить выше или ниже и удалить."
+    )
+
+    private val intervalsAddStep = TutorialStep(
+        targetKey = TutorialTargets.INTERVALS_ADD,
         emoji = "➕",
         title = "Новый интервал",
-        text = "Кнопка «+» предлагает пресеты «Работа», «Отдых» и " +
-            "«Работа + отдых», а раздел «Свой интервал» открывает прежнюю форму."
+        text = "Пресеты «Работа», «Отдых» и «Работа + отдых» добавляют готовые " +
+            "интервалы, а «Свой интервал» открывает форму с нуля."
     )
 
     /** «Настройки»: уведомления, внешний вид, тренировка и история. */
@@ -320,31 +322,24 @@ object TutorialSteps {
         )
     )
 
-    /** Редактор тренировки: параметры, интервалы и их действия. */
-    val EDITOR_SCREEN: List<TutorialStep> = listOf(
+    /** Модалка «Интервалы»: строки, их действия и пресеты добавления. */
+    val INTERVALS_SCREEN: List<TutorialStep> = listOf(
         TutorialStep(
             targetKey = null,
             emoji = "🛠",
-            title = "Редактор тренировки",
-            text = "Соберём тренировку: параметры, интервалы и их порядок. " +
+            title = "Интервалы тренировки",
+            text = "Соберём тренировку: интервалы, их порядок и оформление. " +
                 "Кнопки «Сохранить» нет — изменения пишутся сразу."
         ),
-        editorTemplateStep,
-        editorIntervalStep,
-        TutorialStep(
-            targetKey = TutorialTargets.EDITOR_INTERVAL_ACTIONS,
-            emoji = "⧉",
-            title = "Правка и копирование",
-            text = "Кнопка «⋮» открывает действия: изменить, дублировать, " +
-                "переместить выше или ниже и удалить."
-        ),
-        editorAddIntervalStep,
+        intervalsRowStep,
+        intervalsActionsStep,
+        intervalsAddStep,
         TutorialStep(
             targetKey = null,
             emoji = "🚀",
             title = "Готово!",
-            text = "Вернитесь на главный экран и нажмите «СТАРТ» — тренировка " +
-                "запустится с текущим набором интервалов."
+            text = "Закройте лист и нажмите «СТАРТ» — тренировка запустится " +
+                "с текущим набором интервалов."
         )
     )
 
@@ -466,7 +461,7 @@ fun AppSettings.markTourCompleted(steps: List<TutorialStep>): AppSettings {
         settingsTutorialCompleted = settingsTutorialCompleted ||
             TutorialTargets.PREFIX_SETTINGS in screens,
         editorTutorialCompleted = editorTutorialCompleted ||
-            TutorialTargets.PREFIX_EDITOR in screens,
+            TutorialTargets.PREFIX_INTERVALS in screens,
         executionTutorialCompleted = executionTutorialCompleted ||
             TutorialTargets.PREFIX_EXECUTION in screens
     )

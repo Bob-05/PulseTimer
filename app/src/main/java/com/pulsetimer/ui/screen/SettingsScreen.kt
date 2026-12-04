@@ -93,6 +93,7 @@ import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.ui.theme.pulseColors
+import com.pulsetimer.ui.util.sessionStatusText
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.delay

@@ -22,7 +22,7 @@ object TutorialTargets {
     /** Префиксы ключей экранов: по ним экран вычищает свои цели при выходе. */
     const val PREFIX_MAIN = "main."
     const val PREFIX_SETTINGS = "settings."
-    const val PREFIX_EDITOR = "editor."
+    const val PREFIX_INTERVALS = "intervals."
     const val PREFIX_EXECUTION = "execution."
 
     // --- Главный экран ---
@@ -58,20 +58,21 @@ object TutorialTargets {
     /** Стрелка «назад»: обучение возвращает пользователя на главный экран. */
     const val SETTINGS_BACK = "settings.back"
 
-    // --- Редактор тренировки ---
-    const val EDITOR_TEMPLATE = "editor.template"
+    // --- Модалка «Интервалы» ---
+    /** Лента интервалов: план прокрутки к первой строке. */
+    const val INTERVALS_LIST = "intervals.list"
 
-    /** Первая карточка интервала: цель остаётся доступной в компактном и подробном видах. */
-    const val EDITOR_INTERVAL = "editor.interval"
+    /** Первая строка интервала: отсюда начинается перетаскивание. */
+    const val INTERVALS_ROW = "intervals.row"
 
-    /** Кнопка ⋮ первой карточки: меню доступно и в свёрнутой карточке. */
-    const val EDITOR_INTERVAL_ACTIONS = "editor.intervalActions"
+    /** Кнопка ⋮ первой строки: меню действий. */
+    const val INTERVALS_ACTIONS = "intervals.actions"
 
-    /** Кнопка добавления: всегда находится в нижней панели редактора. */
-    const val EDITOR_ADD_INTERVAL = "editor.addInterval"
+    /** Блок пресетов «Работа», «Отдых», «Работа + отдых», «Свой интервал». */
+    const val INTERVALS_ADD = "intervals.add"
 
-    /** Стрелка «назад» в редакторе. */
-    const val EDITOR_BACK = "editor.back"
+    /** Крестик листа: обучение закрывает лист и возвращается на главный. */
+    const val INTERVALS_CLOSE = "intervals.close"
 
     // --- Экран идущей тренировки ---
     const val EXECUTION_TIMER = "execution.timer"

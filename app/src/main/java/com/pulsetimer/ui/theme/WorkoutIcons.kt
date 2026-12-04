@@ -75,6 +75,21 @@ fun resolveIconKey(iconKey: String?, iconEmoji: String?): String {
     }
 }
 
+/** Подписи значков — они же `contentDescription` плиток и строка «Выбрано». */
+fun workoutIconLabel(key: String?): String = when (key) {
+    WorkoutIcons.DUMBBELL -> "Гантель"
+    WorkoutIcons.WEIGHT -> "Штанга"
+    WorkoutIcons.TIMER -> "Таймер"
+    WorkoutIcons.TARGET -> "Мишень"
+    WorkoutIcons.REPEAT -> "Повтор"
+    WorkoutIcons.BOLT -> "Молния"
+    WorkoutIcons.SPEED -> "Скорость"
+    WorkoutIcons.FIRE -> "Пламя"
+    WorkoutIcons.MOUNTAIN -> "Гора"
+    WorkoutIcons.PULSE -> "Пульс"
+    else -> "Гантель"
+}
+
 /** Цвет глифа семейства. */
 fun PulseTimerColors.familyColor(family: WorkoutIconFamily): Color = when (family) {
     WorkoutIconFamily.BERRY -> berry

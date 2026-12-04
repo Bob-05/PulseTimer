@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.pulsetimer.ui.theme.pulseColors
 
 /**
  * Основная кнопка экрана: 56 dp, радиус 12, один accent на экран.
@@ -514,17 +515,21 @@ fun PulseProgressBar(
     }
 }
 
-/** KPI-плитка истории: значение 20 Bold и подпись 12 Light. */
+/**
+ * KPI-плитка истории: значение 20 Bold и подпись 12 Light.
+ * [container] — подложка: в деталях это `inset`, в шапке истории — `card`.
+ */
 @Composable
 fun PulseKpiTile(
     value: String,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(container)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -575,4 +580,58 @@ fun PulseChip(
         }
     }
 }
+
+/**
+ * Строка медиа-настройки: название и состояние слева, действия справа.
+ *
+ * В макетах у файла два действия — «Заменить/Выбрать» и «Сбросить», оба
+ * текстом; три кнопки во всю ширину в потоке больше не нужны.
+ */
+@Composable
+fun PulseMediaRow(
+    title: String,
+    value: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    onReset: (() -> Unit)? = null
+) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+        }
+        TextButton(onClick = onAction) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.accent
+            )
+        }
+        if (onReset != null) {
+            TextButton(onClick = onReset) {
+                Text(
+                    text = "Сбросить",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textSecondary
+                )
+            }
+        }
+    }
+}
+
 

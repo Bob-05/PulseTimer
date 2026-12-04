@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
         SessionLogEntity::class,
         SessionIntervalLogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -124,6 +124,53 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 → v6: история переживает удаление тренировки.
+         *
+         * У `session_logs` был внешний ключ на `templates` с `ON DELETE CASCADE`,
+         * поэтому удаление карточки стирало и её историю — хотя диалог обещает
+         * обратное. Таблицу пересоздаём без ключа и добавляем снимок значка:
+         * строке истории больше не нужен шаблон, чтобы нарисовать себя.
+         *
+         * `exportSchema = false`, поэтому SQL собран вручную и обязан совпадать
+         * с объявлением [SessionLogEntity].
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS session_logs_new (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "templateId INTEGER NOT NULL, " +
+                        "templateName TEXT NOT NULL, " +
+                        "startedAt INTEGER NOT NULL, " +
+                        "completedAt INTEGER, " +
+                        "totalDurationSeconds INTEGER NOT NULL, " +
+                        "plannedDurationSeconds INTEGER NOT NULL DEFAULT 0, " +
+                        "completedIntervals INTEGER NOT NULL DEFAULT 0, " +
+                        "totalIntervals INTEGER NOT NULL DEFAULT 0, " +
+                        "lastIntervalIndex INTEGER NOT NULL DEFAULT -1, " +
+                        "interrupted INTEGER NOT NULL DEFAULT 0, " +
+                        "iconKey TEXT NOT NULL DEFAULT 'DUMBBELL')"
+                )
+                db.execSQL(
+                    "INSERT INTO session_logs_new (" +
+                        "id, templateId, templateName, startedAt, completedAt, " +
+                        "totalDurationSeconds, plannedDurationSeconds, completedIntervals, " +
+                        "totalIntervals, lastIntervalIndex, interrupted, iconKey) " +
+                        "SELECT id, templateId, templateName, startedAt, completedAt, " +
+                        "totalDurationSeconds, plannedDurationSeconds, completedIntervals, " +
+                        "totalIntervals, lastIntervalIndex, interrupted, 'DUMBBELL' " +
+                        "FROM session_logs"
+                )
+                db.execSQL("DROP TABLE session_logs")
+                db.execSQL("ALTER TABLE session_logs_new RENAME TO session_logs")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_session_logs_templateId " +
+                        "ON session_logs(templateId)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -135,6 +182,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_2_3)
                     .addMigrations(MIGRATION_3_4)
                     .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_5_6)
                     .addCallback(DatabaseCallback(context.applicationContext))
                     .build()
                 INSTANCE = instance

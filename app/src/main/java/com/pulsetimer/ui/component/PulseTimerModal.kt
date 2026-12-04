@@ -6,12 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,18 +18,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -38,12 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pulsetimer.ui.theme.pulseColors
 
 /**
- * Модальное окно приложения: затемнение, нижняя панель и слоты заголовка,
- * содержимого и нижней панели кнопок.
+ * Модальное окно приложения: затемнение, нижний лист и слоты содержимого
+ * и нижней панели кнопок.
  *
  * Почему не `ModalBottomSheet`: тот открывается в отдельном окне, а слой
  * интерактивного обучения живёт в окне активности. Подсветка целей считает
@@ -51,10 +46,14 @@ import com.pulsetimer.ui.theme.pulseColors
  * иначе обучение подсвечивало бы пустое место. Здесь всё рисуется в общем
  * `Box` экрана, а затемнение перехватывает нажатия.
  *
+ * Геометрия — из макета `128:945`: лист `screenBackground` с радиусом 24,
+ * ручка 56×5 цвета границы, шапка 68 с заголовком 28 и закрытием 44 на
+ * `inset`, футер с отступами 20/24/24/24.
+ *
  * @param title заголовок окна.
  * @param onDismiss закрытие без сохранения: крестик, тап по затемнению и
  *   системный «Назад».
- * @param footer нижняя панель с кнопками «Отмена» / «Сохранить».
+ * @param footer нижняя панель с кнопками «Отмена» / основное действие.
  * @param headerActionModifier модификатор крестика — через него экран вешает
  *   цель обучения на кнопку закрытия.
  */
@@ -96,9 +95,9 @@ fun PulseTimerModal(
                 .graphicsLayer {
                     translationY = (1f - progress.value) * size.height
                 },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = colors.workoutCard,
-            contentColor = MaterialTheme.colorScheme.onSurface
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = colors.screenBackground,
+            contentColor = colors.textPrimary
         ) {
             Column(
                 modifier = Modifier
@@ -106,58 +105,92 @@ fun PulseTimerModal(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .size(width = 32.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        )
-                        .align(Alignment.CenterHorizontally)
+                SheetHandle()
+                SheetHeader(
+                    title = title,
+                    onClose = onDismiss,
+                    actionModifier = headerActionModifier
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = headerActionModifier
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Закрыть"
-                        )
-                    }
-                }
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        content = content
-                    )
-                }
+                        .fillMaxWidth(),
+                    content = content
+                )
                 footer()
             }
         }
     }
 }
 
+
+/** Ручка листа: полоска 56×5 цвета границы по центру, отступ сверху 16. */
+@Composable
+private fun SheetHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 56.dp, height = 5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.pulseColors.border)
+        )
+    }
+}
+
 /**
- * Нижняя панель модального окна: разделитель, «Отмена» и основное действие.
+ * Шапка листа: заголовок 28 и закрытие 44 на `inset`.
  *
- * «Отмена» слева, действие справа — привычный порядок диалогов Material.
- * Отмена всегда доступна, даже если сохранение заблокировано валидацией.
+ * Крестик стоит на подложке, как в макете, и остаётся тап-зоной 44 — рядом
+ * с ним ничего нет, поэтому промахнуться сложно.
+ */
+@Composable
+private fun SheetHeader(
+    title: String,
+    onClose: () -> Unit,
+    actionModifier: Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(colors.inset)
+                .clickable(role = Role.Button, onClick = onClose)
+                .then(actionModifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Закрыть",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Нижняя панель модального окна: «Отмена» текстом слева от основного действия.
+ *
+ * «Отмена» всегда доступна, даже если сохранение заблокировано валидацией:
+ * из листа с ошибкой нужно уметь выйти.
  */
 @Composable
 fun ModalFooter(
@@ -166,20 +199,19 @@ fun ModalFooter(
     saveEnabled: Boolean = true,
     saveLabel: String = "Сохранить"
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PulseTextButton(text = "Отмена", onClick = onCancel)
+        PulsePrimaryButton(
+            text = saveLabel,
+            onClick = onSave,
+            enabled = saveEnabled,
+            height = 52.dp
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onCancel) { Text("Отмена") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onSave, enabled = saveEnabled) { Text(saveLabel) }
-        }
     }
 }

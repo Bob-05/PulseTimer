@@ -71,6 +71,14 @@ class TimerService : Service() {
     private var templateBackgroundType: String = "COLOR"
     private var templateBackgroundValue: String = ""
     private var templateVibrationPatternId: Int = 1
+
+    /**
+     * Снимок ключа значка на момент старта сессии.
+     *
+     * История живёт дольше тренировки: после удаления шаблона строке истории
+     * всё равно нужно показать значок, поэтому ключ копируется в сессию.
+     */
+    private var templateIconKey: String = "DUMBBELL"
     private var activeTemplateId: Long? = null
     private var sessionStartedAt: Long = 0L
     /** id записи в `session_logs` для текущей сессии (null — история недоступна). */
@@ -297,6 +305,7 @@ class TimerService : Service() {
             templateBackgroundType = template.backgroundType
             templateBackgroundValue = template.backgroundValue
             templateVibrationPatternId = template.vibrationPatternId
+            templateIconKey = template.iconKey
             intervals = loadedIntervals
 
             activeTemplateId = templateId
@@ -340,7 +349,8 @@ class TimerService : Service() {
                     completedIntervals = 0,
                     totalIntervals = intervals.size,
                     lastIntervalIndex = 0,
-                    interrupted = false
+                    interrupted = false,
+                    iconKey = templateIconKey
                 )
             )
             activeSessionLogId = logId

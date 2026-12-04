@@ -2,20 +2,19 @@ package com.pulsetimer.data.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/**
+ * Запись истории одной тренировки.
+ *
+ * Внешнего ключа на `templates` намеренно нет: удаление тренировки не должно
+ * стирать историю — диалог удаления обещает «Записи в истории сохранятся».
+ * Поэтому `templateId` — обычное число, а значок хранится снимком в [iconKey]:
+ * после удаления шаблона строке истории всё равно нужно что-то нарисовать.
+ */
 @Entity(
     tableName = "session_logs",
-    foreignKeys = [
-        ForeignKey(
-            entity = TemplateEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["templateId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [Index(value = ["templateId"])]
 )
 data class SessionLogEntity(
@@ -43,5 +42,8 @@ data class SessionLogEntity(
      * false — сессия закончилась штатно (завершена или остановлена пользователем).
      */
     @ColumnInfo(defaultValue = "0")
-    val interrupted: Boolean = false
+    val interrupted: Boolean = false,
+    /** Ключ значка тренировки на момент старта: история переживает шаблон. */
+    @ColumnInfo(defaultValue = "'DUMBBELL'")
+    val iconKey: String = "DUMBBELL"
 )

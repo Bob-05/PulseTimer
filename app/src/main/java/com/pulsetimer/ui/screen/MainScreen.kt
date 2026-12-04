@@ -70,17 +70,22 @@ import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.service.TimerService
 import com.pulsetimer.ui.component.IntervalSettingsSheet
+import com.pulsetimer.ui.component.IntervalsSheet
 import com.pulsetimer.ui.component.PulseDialog
 import com.pulsetimer.ui.component.PulseIconTile
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.component.PulseTimerLogo
 import com.pulsetimer.ui.component.WorkoutSettingsSheet
+import com.pulsetimer.ui.theme.INTERVAL_COLOR_PURPLE
 import com.pulsetimer.ui.theme.WorkoutIcons
 import com.pulsetimer.ui.theme.familyColor
 import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.resolveIconKey
+import com.pulsetimer.ui.util.formatIntervalDuration
+import com.pulsetimer.ui.util.intervalSummary
 import com.pulsetimer.ui.tutorial.STEP_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.ui.tutorial.TutorialScrollPlan
@@ -125,7 +130,6 @@ fun MainScreen(
     tutorial: TutorialController,
     viewModel: TimerViewModel = viewModel(),
     onStartClick: (Long, String) -> Unit,
-    onEditClick: (Long) -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
@@ -155,10 +159,10 @@ fun MainScreen(
     )
 
     MainScreenContent(
+        tutorial = tutorial,
         viewModel = viewModel,
         tutorialTargets = tutorial.targets,
         onStartClick = onStartClick,
-        onEditClick = onEditClick,
         onSettingsClick = onSettingsClick
     )
 }
@@ -172,10 +176,10 @@ fun MainScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun MainScreenContent(
+    tutorial: TutorialController,
     viewModel: TimerViewModel,
     tutorialTargets: TutorialTargetRegistry,
     onStartClick: (Long, String) -> Unit,
-    onEditClick: (Long) -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
@@ -197,7 +201,11 @@ private fun MainScreenContent(
     // Модальные окна живут на экране, а не в навигации: главный экран остаётся
     // виден за затемнением, а обучение подсвечивает элементы того же окна.
     var workoutSettingsTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
+    var intervalsTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
     var editingInterval by remember { mutableStateOf<IntervalEntity?>(null) }
+    // «Свой интервал» добавляет строку с дефолтами и сразу открывает её
+    // настройки: отдельной формы добавления нет, поля живут в одном листе.
+    var pendingCustomInterval by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TemplateEntity?>(null) }
     var pendingStop by remember { mutableStateOf(false) }
 
@@ -223,7 +231,7 @@ private fun MainScreenContent(
                     duration = SnackbarDuration.Long
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    onEditClick(template.id)
+                    intervalsTemplate = template
                 }
                 return@launch
             }
@@ -260,7 +268,7 @@ private fun MainScreenContent(
         actions = mapOf(
             TutorialTargets.SETTINGS_ICON to onSettingsClick,
             TutorialTargets.CARD_EDIT to {
-                templates.firstOrNull()?.let { template -> onEditClick(template.id) }
+                templates.firstOrNull()?.let { template -> intervalsTemplate = template }
             },
             TutorialTargets.START to {
                 currentTemplate?.let(startTemplate)
@@ -460,7 +468,7 @@ private fun MainScreenContent(
                                 template = template,
                                 intervals = pageIntervals,
                                 onIntervalClick = { interval -> editingInterval = interval },
-                                onOpenIntervals = { onEditClick(template.id) },
+                                onOpenIntervals = { intervalsTemplate = template },
                                 onWorkoutSettings = { workoutSettingsTemplate = template },
                                 onDelete = { pendingDelete = template },
                                 onStart = { startTemplate(template) },
@@ -492,14 +500,73 @@ private fun MainScreenContent(
 
     WorkoutSettingsTemplateHost(
         template = workoutSettingsTemplate,
-        templates = templates,
         onSave = { updated ->
             viewModel.updateTemplate(updated)
             workoutSettingsTemplate = null
         },
-        onMove = { id, direction -> viewModel.moveTemplate(id, direction) },
         onDismiss = { workoutSettingsTemplate = null }
     )
+
+    // Модалка «Интервалы»: живёт поверх главного экрана, поэтому настройки
+    // интервала открываются вторым уровнем в том же окне.
+    val sheetTemplate = intervalsTemplate
+    if (sheetTemplate != null) {
+        val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
+        val sheetIntervals by remember(sheetTemplate.id) {
+            viewModel.intervalsForTemplate(sheetTemplate.id)
+        }.collectAsStateWithLifecycle(emptyList())
+
+        // Подсказки по листу — один раз, после общего тура: тот же приём,
+        // что у отдельных экранов.
+        TutorialTrigger(
+            controller = tutorial,
+            steps = TutorialSteps.INTERVALS_SCREEN,
+            enabled = !settings.editorTutorialCompleted && settings.tutorialCompleted,
+            prefix = TutorialTargets.PREFIX_INTERVALS,
+            onCompleted = {
+                AppSettingsStore.update { it.copy(editorTutorialCompleted = true) }
+            }
+        )
+        TutorialScreenTargets(
+            registry = tutorialTargets,
+            actions = remember {
+                mapOf(TutorialTargets.INTERVALS_CLOSE to { intervalsTemplate = null })
+            }
+        )
+
+        // «Свой интервал»: строку создаём сразу, а форму показываем, когда она
+        // появится в ленте — иначе её id ещё неизвестен.
+        LaunchedEffect(sheetIntervals.size, pendingCustomInterval) {
+            if (!pendingCustomInterval) return@LaunchedEffect
+            val created = sheetIntervals.maxByOrNull { it.orderIndex }
+            if (created != null) {
+                editingInterval = created
+                pendingCustomInterval = false
+            }
+        }
+
+        IntervalsSheet(
+            intervals = sheetIntervals,
+            onEditInterval = { editingInterval = it },
+            onDuplicate = { viewModel.duplicateInterval(sheetTemplate.id, it.id) },
+            onDelete = { viewModel.deleteInterval(it) },
+            onRestore = { viewModel.restoreInterval(it) },
+            onMove = { from, to -> viewModel.moveIntervalTo(sheetTemplate.id, from, to) },
+            onAddPreset = { specs -> viewModel.addIntervals(sheetTemplate.id, specs) },
+            onCreateCustom = {
+                viewModel.addInterval(
+                    sheetTemplate.id,
+                    "Интервал",
+                    20,
+                    INTERVAL_COLOR_PURPLE
+                )
+                pendingCustomInterval = true
+            },
+            onDismiss = { intervalsTemplate = null },
+            targets = tutorialTargets,
+            scrollToCopy = viewModel.duplicatedIntervalCommands
+        )
+    }
 
     editingInterval?.let { interval ->
         IntervalSettingsSheet(
@@ -560,24 +627,16 @@ private fun MainScreenContent(
 
 /**
  * Настройки выбранной тренировки: лист живёт до тех пор, пока выбран шаблон.
- * Порядок карточек пока меняется здесь — блок «Порядок» уходит в D8.
  */
 @Composable
 private fun WorkoutSettingsTemplateHost(
     template: TemplateEntity?,
-    templates: List<TemplateEntity>,
     onSave: (TemplateEntity) -> Unit,
-    onMove: (Long, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val current = template ?: return
-    val index = templates.indexOfFirst { it.id == current.id }
     WorkoutSettingsSheet(
         template = current,
-        canMoveUp = index > 0,
-        canMoveDown = index >= 0 && index < templates.lastIndex,
-        onMoveUp = { onMove(current.id, -1) },
-        onMoveDown = { onMove(current.id, 1) },
         onSave = onSave,
         onDismiss = onDismiss
     )
@@ -1084,43 +1143,6 @@ private fun phaseLabel(state: TimerService.ServiceTimerState): String {
     val name = state.currentIntervalName.ifBlank { "…" }
     val index = (state.currentIntervalIndex + 1).coerceAtMost(state.totalIntervals)
     return "$name · интервал $index из ${state.totalIntervals}"
-}
-
-/**
- * Длительность так, как в макете: «10 с», «1 мин 20 с».
- * Единицы отделены неразрывным пробелом, чтобы не переносились.
- */
-internal fun formatIntervalDuration(seconds: Int): String {
-    val safe = seconds.coerceAtLeast(0)
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    val rest = safe % 60
-    return when {
-        hours > 0 && minutes > 0 -> "$hours\u00A0ч $minutes\u00A0мин"
-        hours > 0 -> "$hours\u00A0ч"
-        minutes > 0 && rest > 0 -> "$minutes\u00A0мин $rest\u00A0с"
-        minutes > 0 -> "$minutes\u00A0мин"
-        else -> "$safe\u00A0с"
-    }
-}
-
-/** Сводка под лентой: «5 интервалов · 1 мин 20 с». */
-internal fun intervalSummary(intervals: List<IntervalEntity>): String {
-    val total = intervals.sumOf { it.durationSeconds }
-    return "${intervals.size} ${intervalsWord(intervals.size)} · " +
-        formatIntervalDuration(total)
-}
-
-/** Русская форма слова «интервал» для счётчика. */
-internal fun intervalsWord(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> "интервалов"
-        mod10 == 1 -> "интервал"
-        mod10 in 2..4 -> "интервала"
-        else -> "интервалов"
-    }
 }
 
 

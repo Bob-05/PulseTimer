@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -42,17 +43,17 @@ import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.speech.SpeechEngine
 import com.pulsetimer.ui.navigation.Screen
 import com.pulsetimer.ui.screen.AppSettingsModal
-import com.pulsetimer.ui.screen.EditorScreen
 import com.pulsetimer.ui.screen.ExecutionScreen
+import com.pulsetimer.ui.screen.HistoryScreen
 import com.pulsetimer.ui.screen.LegalConsentScreen
 import com.pulsetimer.ui.screen.LegalDocumentScreen
 import com.pulsetimer.ui.screen.LaunchAnimationScreen
 import com.pulsetimer.ui.screen.MainScreen
 import com.pulsetimer.ui.screen.OnboardingScreen
-import com.pulsetimer.ui.screen.SessionDetailScreen
 import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
+import com.pulsetimer.viewmodel.TimerViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -277,9 +278,6 @@ class MainActivity : ComponentActivity() {
                                             "${Screen.Execution.route}/$templateId/${Uri.encode(templateName)}"
                                         )
                                     },
-                                    onEditClick = { templateId ->
-                                        navController.navigate("${Screen.Editor.route}/$templateId")
-                                    },
                                     onSettingsClick = {
                                         showAppSettings = true
                                     }
@@ -302,6 +300,9 @@ class MainActivity : ComponentActivity() {
                                     tutorial = tutorial,
                                     templateId = templateId,
                                     templateName = templateName,
+                                    onOpenHistory = {
+                                        navController.navigate(Screen.History.route)
+                                    },
                                     onFinish = {
                                         navController.navigate(Screen.Main.route) {
                                             popUpTo(Screen.Main.route) { inclusive = true }
@@ -310,29 +311,20 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            composable(
-                                route = "${Screen.Editor.route}/{templateId}"
-                            ) { backStackEntry ->
-                                val templateId = backStackEntry.arguments
-                                    ?.getString("templateId")?.toLongOrNull() ?: 0L
-                                EditorScreen(
-                                    tutorial = tutorial,
-                                    templateId = templateId,
+                            composable(Screen.History.route) {
+                                val timerViewModel: TimerViewModel = viewModel()
+                                HistoryScreen(
                                     onBack = { navController.popBackStack() },
-                                    onSettings = { showAppSettings = true }
-                                )
-                            }
-
-                            composable(
-                                route = "${Screen.SessionDetail.route}/" +
-                                    "{${Screen.SessionDetail.ARG_LOG_ID}}"
-                            ) { backStackEntry ->
-                                val logId = backStackEntry.arguments
-                                    ?.getString(Screen.SessionDetail.ARG_LOG_ID)
-                                    ?.toLongOrNull() ?: 0L
-                                SessionDetailScreen(
-                                    logId = logId,
-                                    onBack = { navController.popBackStack() }
+                                    onRepeatWorkout = { log ->
+                                        timerViewModel.startTimer(
+                                            log.templateId,
+                                            log.templateName
+                                        )
+                                        navController.navigate(
+                                            "${Screen.Execution.route}/" +
+                                                "${log.templateId}/${Uri.encode(log.templateName)}"
+                                        )
+                                    }
                                 )
                             }
 
@@ -370,10 +362,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                     )
                                 },
-                                onOpenSessionDetail = { logId ->
-                                    navController.navigate(
-                                        Screen.SessionDetail.routeFor(logId)
-                                    )
+                                onOpenSessionDetail = {
+                                    navController.navigate(Screen.History.route)
                                 }
                             )
                         }

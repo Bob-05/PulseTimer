@@ -5,18 +5,13 @@ sealed class Screen(val route: String) {
     data object Onboarding : Screen("onboarding")
     data object Main : Screen("main")
     data object Execution : Screen("execution")
-    data object Editor : Screen("editor")
     data object Settings : Screen("settings")
 
     /**
-     * Детальный просмотр одной записи истории: `session_detail/{logId}`.
-     * Список интервалов внутри сессии лежит в отдельной таблице, поэтому
-     * деталям нужен собственный экран, а не раскрытие карточки.
+     * История тренировок — отдельный экран: сюда ведут строка в настройках
+     * и кнопка на экране завершения. Детали открываются листом.
      */
-    data object SessionDetail : Screen("session_detail") {
-        const val ARG_LOG_ID = "logId"
-        fun routeFor(logId: Long): String = "$route/$logId"
-    }
+    data object History : Screen("history")
 
     /**
      * Полноэкранный просмотрщик юридического документа.
