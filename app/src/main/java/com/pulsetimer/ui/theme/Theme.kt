@@ -117,7 +117,19 @@ data class PulseTimerColors(
     /** Семейство «Золото»: темп, подготовка. */
     val gold: Color,
     val goldContainer: Color,
-    val goldOnContainer: Color
+    val goldOnContainer: Color,
+    /**
+     * Превью плитки «Светлая» в настройках темы: фон и акцент.
+     *
+     * Плитка показывает не текущую палитру, а ту, которую выберет пользователь,
+     * поэтому цвета светлой и тёмной тем живут здесь и не зависят от активной
+     * схемы.
+     */
+    val themePreviewSurfaceLight: Color,
+    val themePreviewAccentLight: Color,
+    /** Превью плитки «Тёмная» в настройках темы: фон и акцент. */
+    val themePreviewSurfaceDark: Color,
+    val themePreviewAccentDark: Color
 ) {
     // Имена прежней палитры. Экраны переводятся на новые токены по одному;
     // после переноса эти свойства удаляются и не должны использоваться в
@@ -162,7 +174,11 @@ private val DarkPulseColors = PulseTimerColors(
     mintOnContainer = Color(0xFF83DDB3),
     gold = Color(0xFFEBC779),
     goldContainer = Color(0xFF3E3523),
-    goldOnContainer = Color(0xFFEBC779)
+    goldOnContainer = Color(0xFFEBC779),
+    themePreviewSurfaceLight = Color(0xFFF3F4F7),
+    themePreviewAccentLight = Color(0xFF5964B1),
+    themePreviewSurfaceDark = Color(0xFF15171B),
+    themePreviewAccentDark = Color(0xFF939DE0)
 )
 
 private val LightPulseColors = PulseTimerColors(
@@ -186,7 +202,11 @@ private val LightPulseColors = PulseTimerColors(
     mintOnContainer = Color(0xFF246348),
     gold = Color(0xFF74540D),
     goldContainer = Color(0xFFFAEFCD),
-    goldOnContainer = Color(0xFF74540D)
+    goldOnContainer = Color(0xFF74540D),
+    themePreviewSurfaceLight = Color(0xFFF3F4F7),
+    themePreviewAccentLight = Color(0xFF5964B1),
+    themePreviewSurfaceDark = Color(0xFF15171B),
+    themePreviewAccentDark = Color(0xFF939DE0)
 )
 
 private val LocalPulseTimerColors = staticCompositionLocalOf { DarkPulseColors }

@@ -42,7 +42,6 @@ import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.speech.SpeechEngine
 import com.pulsetimer.ui.navigation.Screen
-import com.pulsetimer.ui.screen.AppSettingsModal
 import com.pulsetimer.ui.screen.ExecutionScreen
 import com.pulsetimer.ui.screen.HistoryScreen
 import com.pulsetimer.ui.screen.LegalConsentScreen
@@ -50,6 +49,7 @@ import com.pulsetimer.ui.screen.LegalDocumentScreen
 import com.pulsetimer.ui.screen.LaunchAnimationScreen
 import com.pulsetimer.ui.screen.MainScreen
 import com.pulsetimer.ui.screen.OnboardingScreen
+import com.pulsetimer.ui.screen.SettingsScreen
 import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -194,13 +194,6 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val navController = rememberNavController()
 
-                        // Настройки приложения — модальное окно поверх текущего
-                        // экрана. Живёт на уровне активности, а не отдельным
-                        // маршрутом: так главный экран остаётся виден за
-                        // затемнением, а слой обучения (он выше) подсвечивает
-                        // элементы в том же окне.
-                        var showAppSettings by rememberSaveable { mutableStateOf(false) }
-
                         // startDestination фиксируем на момент первой композиции.
                         // Иначе Navigation Compose пересоздаст граф при смене
                         // флага согласия и сбросит стек.
@@ -279,7 +272,34 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onSettingsClick = {
-                                        showAppSettings = true
+                                        navController.navigate(Screen.Settings.route)
+                                    }
+                                )
+                            }
+
+                            composable(Screen.Settings.route) {
+                                SettingsScreen(
+                                    tutorial = tutorial,
+                                    onBack = { navController.popBackStack() },
+                                    onShowOnboarding = {
+                                        navController.navigate(Screen.Onboarding.route)
+                                    },
+                                    onOpenPrivacy = {
+                                        navController.navigate(
+                                            Screen.LegalDocument.routeFor(
+                                                Screen.LegalDocument.TYPE_PRIVACY
+                                            )
+                                        )
+                                    },
+                                    onOpenTerms = {
+                                        navController.navigate(
+                                            Screen.LegalDocument.routeFor(
+                                                Screen.LegalDocument.TYPE_TERMS
+                                            )
+                                        )
+                                    },
+                                    onOpenHistory = {
+                                        navController.navigate(Screen.History.route)
                                     }
                                 )
                             }
@@ -341,32 +361,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        if (showAppSettings) {
-                            AppSettingsModal(
-                                tutorial = tutorial,
-                                onBack = { showAppSettings = false },
-                                onShowOnboarding = {
-                                    navController.navigate(Screen.Onboarding.route)
-                                },
-                                onOpenPrivacy = {
-                                    navController.navigate(
-                                        Screen.LegalDocument.routeFor(
-                                            Screen.LegalDocument.TYPE_PRIVACY
-                                        )
-                                    )
-                                },
-                                onOpenTerms = {
-                                    navController.navigate(
-                                        Screen.LegalDocument.routeFor(
-                                            Screen.LegalDocument.TYPE_TERMS
-                                        )
-                                    )
-                                },
-                                onOpenSessionDetail = {
-                                    navController.navigate(Screen.History.route)
-                                }
-                            )
-                        }
                     }
 
                     // Слой обучения — сосед анимируемого контента, а не его часть:

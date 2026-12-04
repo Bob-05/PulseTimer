@@ -5,70 +5,51 @@ import android.net.Uri
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -81,9 +62,14 @@ import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
-import com.pulsetimer.ui.component.ModalFooter
-import com.pulsetimer.ui.component.PulseTimerModal
+import com.pulsetimer.ui.component.PulseMediaRow
+import com.pulsetimer.ui.component.PulsePrimaryButton
+import com.pulsetimer.ui.component.PulseRow
+import com.pulsetimer.ui.component.PulseSection
+import com.pulsetimer.ui.component.PulseSegmented
+import com.pulsetimer.ui.component.PulseSwitch
 import com.pulsetimer.ui.component.SignalPreviewPlayer
+import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.SETTINGS_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.ui.tutorial.TutorialScreenTargets
@@ -92,14 +78,9 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
-import com.pulsetimer.ui.theme.pulseColors
-import com.pulsetimer.ui.util.sessionStatusText
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.viewmodel.TimerViewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.Date
-import java.util.Locale
 
 /**
  * Состояние выбранного, но ещё не подтверждённого сигнала.
@@ -116,46 +97,100 @@ private data class PendingSignal(
     val isReplacement: Boolean
 )
 
+/** Высота шапки экрана: `padding` 24 сверху и 12 снизу плюс кнопка 44. */
+private val SETTINGS_HEADER_HEIGHT = 80.dp
+
 /**
- * Порядок разделов в ленте настроек — единственное место, где он записан.
+ * Позиции элементов ленты настроек.
  *
- * Обучение прокручивает ленту к нужному разделу, и позицию оно берёт отсюда:
- * пока индексы были числами в каждом плане, новый раздел в начале ленты сдвигал
- * бы подсказки на соседние блоки и никто бы этого не заметил.
+ * Обучение прокручивает ленту к нужной цели, поэтому индексы живут рядом с
+ * разметкой: новый элемент в начале списка сдвинул бы подсказки на соседние
+ * блоки, и заметить это можно было бы только на устройстве.
  */
-private val SETTINGS_SECTION_ORDER = listOf(
-    TutorialTargets.SETTINGS_APP_GROUP,
-    TutorialTargets.SETTINGS_WORKOUT_GROUP,
-    TutorialTargets.SETTINGS_TUTORIAL,
-    TutorialTargets.SETTINGS_HISTORY
+private const val ITEM_NOTIFICATIONS = 0
+private const val ITEM_THEME_TILES = 2
+private const val ITEM_SOUND = 3
+private const val ITEM_HISTORY = 6
+private const val ITEM_HELP = 7
+
+/** Значение тона, при котором играет пользовательский файл. */
+private const val TONE_CUSTOM = "CUSTOM"
+
+/** Подписи встроенных сигналов: те же значения, что понимает сервис таймера. */
+private val TONE_OPTIONS = listOf(
+    "CLASSIC" to "Зуммер",
+    "WHISTLE" to "Свисток",
+    "GONG" to "Гонг",
+    "DOUBLE" to "Двойной импульс",
+    "DIGITAL" to "Цифровой сигнал",
+    "CHIME" to "Колокольчик"
 )
 
-/** Разделы с их позициями в ленте; работает и как проверка при старте. */
-private val SETTINGS_SECTION_INDEX: Map<String, Int> =
-    SETTINGS_SECTION_ORDER.withIndex().associate { (index, key) -> key to index }
+/** Профили вибрации: значения из [com.pulsetimer.data.AppSettings]. */
+private val VIBRATION_OPTIONS = listOf(
+    "SOFT" to "Мягкий",
+    "SPORT" to "Спортивный",
+    "EXTREME" to "Экстремальный"
+)
+
+/** Семь переходов между интервалами из макетов. */
+private val INTERVAL_ANIMATION_OPTIONS = listOf(
+    "SLIDE" to "Слайд",
+    "FADE" to "Затухание",
+    "ZOOM" to "Масштаб",
+    "GLIDE" to "Скольжение",
+    "BOUNCE" to "Отскок",
+    "DEPTH" to "Глубина",
+    "SPRING_UP" to "Пружинный подъём"
+)
+
+/** Подпись строки сигнала: выбранный тон и наличие своего файла. */
+private fun toneSummary(toneType: String, customSignalUri: String?): String {
+    val tone = TONE_OPTIONS.firstOrNull { option -> option.first == toneType }?.second
+        ?: "Свой сигнал"
+    return if (customSignalUri == null) "$tone · свой файл не выбран" else "$tone · свой файл"
+}
+
+/** Подпись строки «Смена интервала»: текущее название перехода. */
+private fun animationLabel(value: String): String =
+    INTERVAL_ANIMATION_OPTIONS.firstOrNull { option -> option.first == value }?.second
+        ?: INTERVAL_ANIMATION_OPTIONS.first().second
+
+/** Подпись строки истории: сколько записей и когда была последняя. */
+private fun historySubtitle(logs: List<SessionLogEntity>): String {
+    if (logs.isEmpty()) return "Записей пока нет"
+    val last = DateFormat.format("dd.MM", Date(logs.first().startedAt))
+    return "${logs.size} ${recordsWord(logs.size)} · последняя $last"
+}
+
+/** Согласование слова «запись» с числом записей. */
+private fun recordsWord(count: Int): String = when {
+    count % 100 in 11..14 -> "записей"
+    count % 10 == 1 -> "запись"
+    count % 10 in 2..4 -> "записи"
+    else -> "записей"
+}
 
 /**
- * Позиция раздела [key] в ленте настроек.
+ * «Настройки приложения» (макеты `128:1719` / `128:1832`).
  *
- * Отсутствие ключа — ошибка в константах (план есть, а раздела нет), и падать
- * на ней лучше сразу, чем молча прокрутить ленту не туда.
+ * Экран, а не модалка: отсюда уходят в историю, онбординг и документы, поэтому
+ * нужны системный «Назад» и глубокая навигация. Правки копятся в черновике и
+ * попадают в настройки только по «Сохранить»; «Отмена», системный «Назад» и
+ * уход по ссылкам освобождают выбранные файлы.
  */
-private fun settingsSectionIndex(key: String): Int = SETTINGS_SECTION_INDEX.getValue(key)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppSettingsModal(
+fun SettingsScreen(
     tutorial: TutorialController,
     onBack: () -> Unit,
     onShowOnboarding: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenTerms: () -> Unit,
-    onOpenSessionDetail: (Long) -> Unit
+    onOpenHistory: () -> Unit
 ) {
     val context = LocalContext.current
-    // Черновик: все правки копятся здесь и попадают в SharedPreferences только
-    // по «Сохранить». «Отмена», тап по затемнению и системный «Назад» окно
-    // закрывают, а значения остаются прежними.
+    val colors = MaterialTheme.pulseColors
+
     val originalSettings = remember { AppSettingsStore.settings.value }
     var settings by remember { mutableStateOf(originalSettings) }
 
@@ -172,16 +207,16 @@ fun AppSettingsModal(
             // записал бы старое значение и обучение пошло бы по кругу.
             settings = settings.copy(settingsTutorialCompleted = true)
         },
-        // Даём списку разложиться и отработать анимации появления групп.
+        // Даём списку разложиться и отработать анимациям появления.
         startDelayMillis = SETTINGS_START_DELAY_MILLIS
     )
+
     val viewModel: TimerViewModel = viewModel()
     val logs by viewModel.sessionLogs.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
 
     /**
      * Освобождает URI, выбранные в черновике, если они отличаются от исходных.
-     * Исходные файлы не трогаем — они всё ещё лежат в базе.
+     * Исходные файлы не трогаем — они всё ещё лежат в настройках.
      */
     fun releaseDraftUris() {
         if (settings.musicUri != originalSettings.musicUri) {
@@ -196,7 +231,7 @@ fun AppSettingsModal(
         }
     }
 
-    /** Закрытие без сохранения: возвращаем разрешения и выходим. */
+    /** Закрытие без сохранения: возвращаем разрешения и уходим. */
     fun discard() {
         releaseDraftUris()
         onBack()
@@ -218,64 +253,38 @@ fun AppSettingsModal(
         onBack()
     }
 
-    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
-    var pendingDeleteLog by remember { mutableStateOf<SessionLogEntity?>(null) }
-    var deletingLogId by remember { mutableStateOf<Long?>(null) }
-    var appSettingsExpanded by rememberSaveable { mutableStateOf(false) }
-    var workoutSettingsExpanded by rememberSaveable { mutableStateOf(false) }
-    var helpExpanded by rememberSaveable { mutableStateOf(false) }
-    var historyExpanded by rememberSaveable { mutableStateOf(false) }
-    val settingsListState = rememberLazyListState()
-
-    // Обучение само раскрывает нужную группу и прокручивает список: без этого
-    // подсказки про уведомления, справку и историю висели бы на свёрнутых
-    // группах и на элементах за пределами экрана. Позиция группы берётся из
-    // [SETTINGS_SECTION_ORDER], а не пишется числом в каждом плане: иначе новый
-    // раздел в ленте молча сдвинул бы подсказки на соседние блоки.
-    // Карты помним: лямбды планов закрываются над состоянием групп (это
-    // стабильные холдеры `rememberSaveable`), поэтому пересобирать их на каждой
-    // рекомпозиции незачем.
-    val settingsTutorialPlans = remember(settingsListState) {
-        mapOf(
-            TutorialTargets.SETTINGS_APP_GROUP to lazyListScrollPlan(
-                state = settingsListState,
-                index = settingsSectionIndex(TutorialTargets.SETTINGS_APP_GROUP),
-                prepare = { if (!appSettingsExpanded) appSettingsExpanded = true }
-            ),
-            TutorialTargets.SETTINGS_NOTIFICATIONS to lazyListScrollPlan(
-                state = settingsListState,
-                index = settingsSectionIndex(TutorialTargets.SETTINGS_APP_GROUP),
-                prepare = { if (!appSettingsExpanded) appSettingsExpanded = true }
-            ),
-            TutorialTargets.SETTINGS_WORKOUT_GROUP to lazyListScrollPlan(
-                state = settingsListState,
-                index = settingsSectionIndex(TutorialTargets.SETTINGS_WORKOUT_GROUP),
-                prepare = { if (!workoutSettingsExpanded) workoutSettingsExpanded = true }
-            ),
-            TutorialTargets.SETTINGS_TUTORIAL to lazyListScrollPlan(
-                state = settingsListState,
-                index = settingsSectionIndex(TutorialTargets.SETTINGS_TUTORIAL),
-                prepare = { if (!helpExpanded) helpExpanded = true }
-            ),
-            TutorialTargets.SETTINGS_HISTORY to lazyListScrollPlan(
-                state = settingsListState,
-                index = settingsSectionIndex(TutorialTargets.SETTINGS_HISTORY),
-                prepare = { if (!historyExpanded) historyExpanded = true }
-            )
-        )
+    /** Уход по ссылке: черновик не сохраняем, но выбранные файлы отпускаем. */
+    fun leaveForNavigation(onNavigate: () -> Unit) {
+        releaseDraftUris()
+        onNavigate()
     }
-    TutorialScreenTargets(
-        registry = tutorial.targets,
-        plans = settingsTutorialPlans,
-        // Стрелка «назад»: обучение возвращает пользователя к списку тренировок.
-        // Без зарегистрированного действия шаг-переход не смог бы покинуть экран,
-        // и тур пошёл бы дальше по шагам главного экрана, оставаясь в настройках.
-        actions = remember(onBack) {
-            mapOf(TutorialTargets.SETTINGS_BACK to ::discard)
+
+    /**
+     * Повтор обучения: флаг «пройдено» свой у каждого экрана, поэтому
+     * сбрасываем все и возвращаемся на главный, где тур начнётся сразу.
+     */
+    fun restartTutorial() {
+        AppSettingsStore.update {
+            it.copy(
+                tutorialCompleted = false,
+                settingsTutorialCompleted = false,
+                editorTutorialCompleted = false,
+                executionTutorialCompleted = false,
+                tutorialRequested = true
+            )
         }
-    )
+        releaseDraftUris()
+        onBack()
+    }
+
+    // Системный «Назад» — это отмена черновика, а не только popBackStack:
+    // иначе выбранные в пикере файлы остались бы с разрешением на чтение.
+    BackHandler { discard() }
 
     var pendingSignal by remember { mutableStateOf<PendingSignal?>(null) }
+    var toneMenuOpen by remember { mutableStateOf(false) }
+    var animationMenuOpen by remember { mutableStateOf(false) }
+    var documentsMenuOpen by remember { mutableStateOf(false) }
 
     // Плеер превью: живёт вместе с экраном, dispose() в onDispose.
     val signalPreview = remember(context) { SignalPreviewPlayer(context) }
@@ -283,10 +292,17 @@ fun AppSettingsModal(
         onDispose { signalPreview.dispose() }
     }
 
-    var notificationsEnabled by remember {
-        mutableStateOf(
-            NotificationManagerCompat.from(context).areNotificationsEnabled()
+    fun playSignalPreview() {
+        signalPreview.play(
+            toneType = settings.toneType,
+            customUri = settings.customSignalUri,
+            customStartMs = settings.customSignalStartMs,
+            volume = settings.soundVolume
         )
+    }
+
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -317,7 +333,11 @@ fun AppSettingsModal(
                 }
                 settings = settings.copy(musicUri = uri.toString())
             } catch (error: SecurityException) {
-                Toast.makeText(context, "Не удалось сохранить доступ к аудиофайлу", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    "Не удалось сохранить доступ к аудиофайлу",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -349,477 +369,513 @@ fun AppSettingsModal(
         mutableFloatStateOf(settings.soundVolume)
     }
 
-    PulseTimerModal(
-        title = "Настройки приложения",
-        onDismiss = ::discard,
-        headerActionModifier = Modifier.tutorialTarget(
-            tutorial.targets,
-            TutorialTargets.SETTINGS_BACK
-        ),
-        footer = {
-            ModalFooter(onCancel = ::discard, onSave = ::save)
+    val listState = rememberLazyListState()
+    // Плоский список: обучение прокручивает к нужной секции по её индексу,
+    // раскрывать больше нечего.
+    val tutorialPlans = remember(listState) {
+        mapOf(
+            TutorialTargets.SETTINGS_NOTIFICATIONS to
+                lazyListScrollPlan(listState, ITEM_NOTIFICATIONS),
+            TutorialTargets.SETTINGS_APP_GROUP to
+                lazyListScrollPlan(listState, ITEM_THEME_TILES),
+            TutorialTargets.SETTINGS_WORKOUT_GROUP to
+                lazyListScrollPlan(listState, ITEM_SOUND),
+            TutorialTargets.SETTINGS_HISTORY to
+                lazyListScrollPlan(listState, ITEM_HISTORY),
+            TutorialTargets.SETTINGS_TUTORIAL to
+                lazyListScrollPlan(listState, ITEM_HELP)
+        )
+    }
+    TutorialScreenTargets(
+        registry = tutorial.targets,
+        plans = tutorialPlans,
+        // Стрелка «назад»: обучение возвращает пользователя к списку тренировок.
+        actions = remember(onBack) {
+            mapOf(TutorialTargets.SETTINGS_BACK to ::discard)
         }
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.screenBackground)
+            .statusBarsPadding()
     ) {
+        SettingsHeader(
+            onBack = ::discard,
+            modifier = Modifier.tutorialTarget(
+                tutorial.targets,
+                TutorialTargets.SETTINGS_BACK
+            )
+        )
+
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = settingsListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            state = listState,
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = 24.dp,
+                end = 24.dp,
                 top = 12.dp,
-                bottom = 24.dp
+                bottom = 12.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                CollapsibleSettingsGroup(
+                PulseSection(
                     modifier = Modifier.tutorialTarget(
                         tutorial.targets,
-                        TutorialTargets.SETTINGS_APP_GROUP
+                        TutorialTargets.SETTINGS_NOTIFICATIONS
                     ),
-                    emoji = "⚙️",
-                    title = "Настройки приложения",
-                    subtitle = "Уведомления, внешний вид и анимации",
-                    expanded = appSettingsExpanded,
-                    onToggle = { appSettingsExpanded = !appSettingsExpanded }
+                    contentPadding = PaddingValues(16.dp)
                 ) {
-                    SectionTitle("Уведомления")
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tutorialTarget(
-                                tutorial.targets,
-                                TutorialTargets.SETTINGS_NOTIFICATIONS
-                            ),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (notificationsEnabled) {
-                                MaterialTheme.pulseColors.workoutCard
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (notificationsEnabled) colors.mint else colors.berry
+                                )
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (notificationsEnabled) {
+                                    "Уведомления разрешены"
+                                } else {
+                                    "Уведомления заблокированы"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = if (notificationsEnabled) {
+                                    "Прогресс и кнопки — в шторке"
+                                } else {
+                                    "Разрешите показ, чтобы управлять из шторки"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        SettingsAction(
+                            text = "Настроить",
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                runCatching { context.startActivity(intent) }
                             }
                         )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Notifications,
-                                    contentDescription = null,
-                                    tint = if (notificationsEnabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    }
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (notificationsEnabled)
-                                            "Уведомления разрешены"
-                                        else
-                                            "Уведомления заблокированы",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (notificationsEnabled) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        }
-                                    )
-                                    Text(
-                                        text = if (notificationsEnabled)
-                                            "Во время тренировки прогресс и кнопки управления отображаются в шторке."
-                                        else
-                                            "Без разрешения вы не увидите прогресс и кнопки управления во время тренировки.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (notificationsEnabled) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        }
-                                    )
-                                }
-                            }
-                            if (!notificationsEnabled) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                        runCatching { context.startActivity(intent) }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Открыть настройки уведомлений")
-                                }
-                            }
-                        }
                     }
-
-                    SectionTitle("Интерфейс и тема")
-                    ChoiceCard(
-                        title = "Тема приложения",
-                        choices = listOf(
-                            THEME_LIGHT to "Светлая",
-                            THEME_DARK to "Тёмная"
-                        ),
-                        selected = settings.theme,
-                        onSelected = { value ->
-                            settings = settings.copy(theme = value)
-                        }
-                    )
-                    SettingSwitch(
-                        title = "Анимированные фоны",
-                        subtitle = "Отключите для экономии батареи",
-                        checked = settings.animatedBackgrounds,
-                        onCheckedChange = { value ->
-                            settings = settings.copy(animatedBackgrounds = value)
-                        }
-                    )
-                    ChoiceCard(
-                        title = "Анимация смены интервалов",
-                        choices = listOf(
-                            "SLIDE" to "Слайд",
-                            "FADE" to "Затухание",
-                            "ZOOM" to "Масштаб",
-                            "GLIDE" to "Скольжение",
-                            "BOUNCE" to "Отскок",
-                            "DEPTH" to "Глубина",
-                            "SPRING_UP" to "Пружинный подъём"
-                        ),
-                        selected = settings.intervalAnimation,
-                        onSelected = { value ->
-                            settings = settings.copy(intervalAnimation = value)
-                        }
-                    )
                 }
             }
 
+            item { SectionLabel("Тема приложения") }
+
             item {
-                CollapsibleSettingsGroup(
+                ThemeTiles(
+                    selected = settings.theme,
+                    onSelect = { value -> settings = settings.copy(theme = value) },
+                    modifier = Modifier.tutorialTarget(
+                        tutorial.targets,
+                        TutorialTargets.SETTINGS_APP_GROUP
+                    )
+                )
+            }
+
+            item {
+                PulseSection(
+                    title = "Звук и голос",
                     modifier = Modifier.tutorialTarget(
                         tutorial.targets,
                         TutorialTargets.SETTINGS_WORKOUT_GROUP
-                    ),
-                    emoji = "🏋️",
-                    title = "Настройки тренировок",
-                    subtitle = "Звук, музыка и тактильный отклик",
-                    expanded = workoutSettingsExpanded,
-                    onToggle = { workoutSettingsExpanded = !workoutSettingsExpanded }
+                    )
                 ) {
-                    SectionTitle("Звук и голос")
-                    SettingSwitch(
+                    PulseRow(
                         title = "Звуковые сигналы",
-                        checked = settings.soundEnabled,
-                        onCheckedChange = { value ->
-                            settings = settings.copy(soundEnabled = value)
+                        subtitle = "Старт и смена фаз",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.soundEnabled,
+                                onCheckedChange = { enabled ->
+                                    settings = settings.copy(soundEnabled = enabled)
+                                }
+                            )
                         }
                     )
-                    SettingSwitch(
+                    PulseRow(
                         title = "Голосовой помощник",
-                        checked = settings.voiceEnabled,
-                        onCheckedChange = { value ->
-                            settings = settings.copy(voiceEnabled = value)
+                        subtitle = "Проговаривает интервалы",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.voiceEnabled,
+                                onCheckedChange = { enabled ->
+                                    settings = settings.copy(voiceEnabled = enabled)
+                                }
+                            )
                         }
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text("Громкость сигналов: ${(localVolume * 100).toInt()}%")
+                    SettingsDivider()
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Громкость сигналов",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(localVolume * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.accent
+                            )
+                        }
                         Slider(
                             value = localVolume,
-                            onValueChange = { localVolume = it },
+                            onValueChange = { value -> localVolume = value },
                             onValueChangeFinished = {
                                 settings = settings.copy(soundVolume = localVolume)
                                 signalPreview.play(
                                     toneType = settings.toneType,
                                     customUri = settings.customSignalUri,
                                     customStartMs = settings.customSignalStartMs,
-                                    volume = settings.soundVolume
+                                    volume = localVolume
                                 )
                             },
                             valueRange = 0f..1f
                         )
                     }
-                    ChoiceCard(
-                        title = "Звук сигнала",
-                        choices = listOf(
-                            "CLASSIC" to "Зуммер",
-                            "WHISTLE" to "Свисток",
-                            "GONG" to "Гонг",
-                            "DOUBLE" to "Двойной импульс",
-                            "DIGITAL" to "Цифровой сигнал",
-                            "CHIME" to "Колокольчик"
-                        ) + if (settings.customSignalUri != null) {
-                            listOf("CUSTOM" to "Свой сигнал")
+                    SettingsDivider()
+                    Box {
+                        PulseRow(
+                            title = "Звук сигнала",
+                            subtitle = toneSummary(settings.toneType, settings.customSignalUri),
+                            onClick = { toneMenuOpen = true },
+                            trailing = {
+                                SettingsAction(
+                                    text = "Прослушать",
+                                    onClick = ::playSignalPreview
+                                )
+                            }
+                        )
+                        DropdownMenu(
+                            expanded = toneMenuOpen,
+                            onDismissRequest = { toneMenuOpen = false }
+                        ) {
+                            TONE_OPTIONS.forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (value == settings.toneType) {
+                                                colors.accent
+                                            } else {
+                                                colors.textPrimary
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        toneMenuOpen = false
+                                        settings = settings.copy(toneType = value)
+                                        signalPreview.play(
+                                            toneType = value,
+                                            customUri = settings.customSignalUri,
+                                            customStartMs = settings.customSignalStartMs,
+                                            volume = settings.soundVolume
+                                        )
+                                    }
+                                )
+                            }
+                            if (settings.customSignalUri == null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Выбрать свой файл…",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        toneMenuOpen = false
+                                        signalPicker.launch(arrayOf("audio/*"))
+                                    }
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Изменить фрагмент",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        toneMenuOpen = false
+                                        val parsed = settings.customSignalUri
+                                            ?.let { raw -> runCatching { Uri.parse(raw) }.getOrNull() }
+                                        if (parsed != null) {
+                                            pendingSignal = PendingSignal(
+                                                uri = parsed,
+                                                initialStartMs = settings.customSignalStartMs,
+                                                isReplacement = false
+                                            )
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Удалить свой сигнал",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        toneMenuOpen = false
+                                        val previous = settings.customSignalUri
+                                        if (previous != null &&
+                                            previous != originalSettings.customSignalUri
+                                        ) {
+                                            releasePersistedUri(context, previous, keep = null)
+                                        }
+                                        settings = settings.copy(
+                                            customSignalUri = null,
+                                            customSignalStartMs = 0,
+                                            toneType = if (settings.toneType == TONE_CUSTOM) {
+                                                "CLASSIC"
+                                            } else {
+                                                settings.toneType
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    SettingsDivider()
+                    PulseMediaRow(
+                        title = "Музыка тренировки",
+                        value = if (settings.musicUri == null) "Файл не выбран" else "Файл выбран",
+                        actionLabel = if (settings.musicUri == null) "Выбрать" else "Заменить",
+                        onAction = { audioPicker.launch(arrayOf("audio/*")) },
+                        onReset = if (settings.musicUri == null) {
+                            null
                         } else {
-                            emptyList()
-                        },
-                        selected = settings.toneType,
-                        onSelected = { value ->
-                            settings = settings.copy(toneType = value)
-                            signalPreview.play(
-                                toneType = value,
-                                customUri = settings.customSignalUri,
-                                customStartMs = settings.customSignalStartMs,
-                                volume = settings.soundVolume
+                            {
+                                val previous = settings.musicUri
+                                if (previous != originalSettings.musicUri) {
+                                    releasePersistedUri(context, previous, keep = null)
+                                }
+                                settings = settings.copy(musicUri = null)
+                            }
+                        }
+                    )
+                }
+            }
+
+            item {
+                PulseSection(title = "Вибрация") {
+                    PulseRow(
+                        title = "Тактильный отклик",
+                        subtitle = "Профиль на всю тренировку",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.vibrationEnabled,
+                                onCheckedChange = { enabled ->
+                                    settings = settings.copy(vibrationEnabled = enabled)
+                                }
                             )
                         }
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = customSignalDescription(
-                                settings.customSignalUri,
-                                settings.customSignalStartMs
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { signalPicker.launch(arrayOf("audio/*")) }) {
-                                Text(
-                                    if (settings.customSignalUri == null)
-                                        "Добавить свой сигнал"
-                                    else
-                                        "Заменить сигнал"
-                                )
-                            }
-                            if (settings.customSignalUri != null) {
-                                OutlinedButton(onClick = {
-                                    val uriStr = settings.customSignalUri ?: return@OutlinedButton
-                                    val parsed = runCatching { Uri.parse(uriStr) }.getOrNull()
-                                        ?: return@OutlinedButton
-                                    pendingSignal = PendingSignal(
-                                        uri = parsed,
-                                        initialStartMs = settings.customSignalStartMs,
-                                        isReplacement = false
-                                    )
-                                }) {
-                                    Text("Изменить фрагмент")
-                                }
-                            }
-                        }
-                        if (settings.customSignalUri != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(onClick = {
-                                    val previous = settings.customSignalUri
-                                    if (previous != originalSettings.customSignalUri) {
-                                        releasePersistedUri(context, previous, keep = null)
-                                    }
-                                    settings = settings.copy(
-                                        customSignalUri = null,
-                                        customSignalStartMs = 0,
-                                        toneType = if (settings.toneType == "CUSTOM") {
-                                            "CLASSIC"
-                                        } else {
-                                            settings.toneType
-                                        }
-                                    )
-                                }) {
-                                    Icon(Icons.Default.Delete, contentDescription = null)
-                                    Text("Удалить сигнал")
-                                }
-                            }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = if (settings.musicUri == null)
-                                "Музыка тренировки по умолчанию не выбрана"
-                            else
-                                "Музыка тренировки по умолчанию выбрана",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
-                                Text("Выбрать аудио")
-                            }
-                            if (settings.musicUri != null) {
-                                Button(onClick = {
-                                    val previous = settings.musicUri
-                                    if (previous != originalSettings.musicUri) {
-                                        releasePersistedUri(context, previous, keep = null)
-                                    }
-                                    settings = settings.copy(musicUri = null)
-                                }) {
-                                    Icon(Icons.Default.Delete, contentDescription = null)
-                                    Text("Удалить мелодию")
-                                }
-                            }
-                        }
-                    }
-
-                    SectionTitle("Тактильный отклик")
-                    SettingSwitch(
-                        title = "Вибрация",
-                        checked = settings.vibrationEnabled,
-                        onCheckedChange = { value ->
-                            settings = settings.copy(vibrationEnabled = value)
-                        }
-                    )
-                    ChoiceCard(
-                        title = "Профиль вибрации",
-                        choices = listOf(
-                            "SOFT" to "Мягкий",
-                            "SPORT" to "Спортивный",
-                            "EXTREME" to "Экстремальный"
-                        ),
+                    PulseSegmented(
+                        options = VIBRATION_OPTIONS,
                         selected = settings.vibrationProfile,
-                        onSelected = { value ->
+                        onSelect = { value ->
                             settings = settings.copy(vibrationProfile = value)
-                        }
+                        },
+                        height = 40.dp,
+                        activeContainer = colors.accent,
+                        activeContent = colors.onAccent
                     )
                 }
             }
 
             item {
-                CollapsibleSettingsGroup(
-                    emoji = "📚",
-                    title = "Справка",
-                    subtitle = "Обучение и юридические документы",
-                    expanded = helpExpanded,
-                    onToggle = { helpExpanded = !helpExpanded }
-                ) {
-                    SectionTitle("Обучение")
-                    NavigationCard(
-                        emoji = "📖",
-                        title = "Обучение",
-                        subtitle = "Повторно посмотреть инструкцию по работе с приложением",
-                        onClick = {
-                            discard()
-                            onShowOnboarding()
+                PulseSection(title = "Интерфейс") {
+                    PulseRow(
+                        title = "Анимированные фоны",
+                        subtitle = "Отключите для экономии батареи",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.animatedBackgrounds,
+                                onCheckedChange = { enabled ->
+                                    settings = settings.copy(animatedBackgrounds = enabled)
+                                }
+                            )
                         }
                     )
-                    NavigationCard(
-                        emoji = "🎯",
-                        title = "Интерактивное обучение",
-                        subtitle = "Показать подсказки заново: главный экран, настройки, " +
-                            "редактор и экран тренировки",
-                        modifier = Modifier.tutorialTarget(
-                            tutorial.targets,
-                            TutorialTargets.SETTINGS_TUTORIAL
-                        ),
-                        onClick = {
-                            // Обучение живёт вне экранов, а флаг «пройдено» —
-                            // свой у каждого экрана: сбрасываем все и
-                            // возвращаемся на главный, где тур начнётся сразу.
-                            AppSettingsStore.update {
-                                it.copy(
-                                    tutorialCompleted = false,
-                                    settingsTutorialCompleted = false,
-                                    editorTutorialCompleted = false,
-                                    executionTutorialCompleted = false,
-                                    tutorialRequested = true
+                    SettingsDivider()
+                    Box {
+                        PulseRow(
+                            title = "Смена интервала",
+                            subtitle = animationLabel(settings.intervalAnimation) +
+                                " · ${INTERVAL_ANIMATION_OPTIONS.size} вариантов",
+                            onClick = { animationMenuOpen = true },
+                            trailing = {
+                                SettingsAction(
+                                    text = "Изменить",
+                                    onClick = { animationMenuOpen = true }
                                 )
                             }
-                            discard()
+                        )
+                        DropdownMenu(
+                            expanded = animationMenuOpen,
+                            onDismissRequest = { animationMenuOpen = false }
+                        ) {
+                            INTERVAL_ANIMATION_OPTIONS.forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (value == settings.intervalAnimation) {
+                                                colors.accent
+                                            } else {
+                                                colors.textPrimary
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        animationMenuOpen = false
+                                        settings = settings.copy(intervalAnimation = value)
+                                    }
+                                )
+                            }
                         }
-                    )
-
-                    SectionTitle("Документы")
-                    NavigationCard(
-                        emoji = "📄",
-                        title = "Политика конфиденциальности",
-                        subtitle = "Как приложение обращается с данными",
-                        onClick = {
-                            discard()
-                            onOpenPrivacy()
-                        }
-                    )
-                    NavigationCard(
-                        emoji = "📜",
-                        title = "Пользовательское соглашение",
-                        subtitle = "Условия использования приложения",
-                        onClick = {
-                            discard()
-                            onOpenTerms()
-                        }
-                    )
+                    }
                 }
             }
 
             item {
-                CollapsibleSettingsGroup(
+                PulseSection(
                     modifier = Modifier.tutorialTarget(
                         tutorial.targets,
                         TutorialTargets.SETTINGS_HISTORY
-                    ),
-                    emoji = "📊",
-                    title = "История тренировок",
-                    subtitle = if (logs.isEmpty()) {
-                        "Записей пока нет"
-                    } else {
-                        "Всего записей: ${logs.size}"
-                    },
-                    expanded = historyExpanded,
-                    onToggle = { historyExpanded = !historyExpanded }
+                    )
                 ) {
-                    if (logs.isEmpty()) {
-                        Text(
-                            text = "Пока нет завершенных тренировок.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Записи",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                text = "История тренировок",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary
                             )
-                            TextButton(onClick = { showClearHistoryConfirmation = true }) {
-                                Text("Очистить")
-                            }
+                            Text(
+                                text = historySubtitle(logs),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
                         }
-                        logs.forEach { log ->
-                            val isDeleting = deletingLogId == log.id
-                            val scale by animateFloatAsState(
-                                targetValue = if (isDeleting) 0.7f else 1f,
-                                animationSpec = tween(durationMillis = 280),
-                                label = "log_scale_${log.id}"
+                        SettingsAction(
+                            text = "Открыть",
+                            onClick = { leaveForNavigation(onOpenHistory) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                PulseSection(title = "Справка и документы") {
+                    PulseRow(
+                        title = "Обучение",
+                        subtitle = "Показать подсказки заново",
+                        onClick = ::restartTutorial,
+                        trailing = {
+                            SettingsAction(text = "Открыть", onClick = ::restartTutorial)
+                        },
+                        modifier = Modifier.tutorialTarget(
+                            tutorial.targets,
+                            TutorialTargets.SETTINGS_TUTORIAL
+                        )
+                    )
+                    PulseRow(
+                        title = "Знакомство",
+                        subtitle = "Вводные шаги приложения",
+                        onClick = { leaveForNavigation(onShowOnboarding) },
+                        trailing = {
+                            SettingsAction(
+                                text = "Открыть",
+                                onClick = { leaveForNavigation(onShowOnboarding) }
                             )
-                            val alpha by animateFloatAsState(
-                                targetValue = if (isDeleting) 0f else 1f,
-                                animationSpec = tween(durationMillis = 280),
-                                label = "log_alpha_${log.id}"
+                        }
+                    )
+                    Box {
+                        PulseRow(
+                            title = "Документы",
+                            subtitle = "Политика и соглашение",
+                            onClick = { documentsMenuOpen = true },
+                            trailing = {
+                                SettingsAction(
+                                    text = "Открыть",
+                                    onClick = { documentsMenuOpen = true }
+                                )
+                            }
+                        )
+                        DropdownMenu(
+                            expanded = documentsMenuOpen,
+                            onDismissRequest = { documentsMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Политика конфиденциальности",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    documentsMenuOpen = false
+                                    leaveForNavigation(onOpenPrivacy)
+                                }
                             )
-                            SessionLogCard(
-                                log = log,
-                                onOpen = { onOpenSessionDetail(log.id) },
-                                onDelete = { pendingDeleteLog = log },
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    this.alpha = alpha
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Пользовательское соглашение",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    documentsMenuOpen = false
+                                    leaveForNavigation(onOpenTerms)
                                 }
                             )
                         }
                     }
                 }
             }
-
-            item { Spacer(modifier = Modifier.height(4.dp)) }
         }
+
+        SettingsFooter(onCancel = ::discard, onSave = ::save)
     }
 
     // Диалог-редактор пользовательского сигнала.
@@ -832,7 +888,7 @@ fun AppSettingsModal(
                 settings = settings.copy(
                     customSignalUri = pending.uri.toString(),
                     customSignalStartMs = startMs,
-                    toneType = "CUSTOM"
+                    toneType = TONE_CUSTOM
                 )
                 if (pending.isReplacement &&
                     previousUri != null &&
@@ -843,12 +899,7 @@ fun AppSettingsModal(
                 }
                 pendingSignal = null
                 // Сразу дать пользователю услышать, что получилось.
-                signalPreview.play(
-                    toneType = settings.toneType,
-                    customUri = settings.customSignalUri,
-                    customStartMs = settings.customSignalStartMs,
-                    volume = settings.soundVolume
-                )
+                playSignalPreview()
             },
             onDismiss = {
                 if (pending.isReplacement &&
@@ -863,348 +914,206 @@ fun AppSettingsModal(
             }
         )
     }
-
-    pendingDeleteLog?.let { log ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteLog = null },
-            title = { Text("Удалить запись?") },
-            text = {
-                Text("Запись тренировки «${log.templateName}» будет удалена без возможности восстановления.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDeleteLog = null
-                    deletingLogId = log.id
-                    scope.launch {
-                        delay(280)
-                        viewModel.deleteSessionLog(log)
-                        deletingLogId = null
-                    }
-                }) { Text("Удалить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteLog = null }) { Text("Отмена") }
-            }
-        )
-    }
-    if (showClearHistoryConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryConfirmation = false },
-            title = { Text("Очистить историю?") },
-            text = { Text("Все ${logs.size} записей тренировок будут удалены без возможности восстановления.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.clearSessionHistory()
-                    showClearHistoryConfirmation = false
-                }) { Text("Очистить") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Отмена") }
-            }
-        )
-    }
 }
 
-private fun customSignalDescription(uri: String?, startMs: Int): String {
-    if (uri == null) {
-        return "Можно выбрать собственный аудиофайл для сигнала интервала. " +
-                "Если файл длиннее 1 секунды — выберите нужный фрагмент."
-    }
-    return if (startMs > 0) {
-        String.format(
-            Locale.getDefault(),
-            "Свой сигнал добавлен. Используется фрагмент с %.1f сек, длительностью 1 сек.",
-            startMs / 1000f
-        )
-    } else {
-        "Свой аудиосигнал добавлен (обрезается до 1 секунды с начала файла)."
-    }
-}
-
+/** Шапка 80: кнопка «назад» 44 на `inset` и заголовок 28. */
 @Composable
-private fun CollapsibleSettingsGroup(
-    emoji: String,
-    title: String,
-    subtitle: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.pulseColors.intervalList
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(emoji, style = MaterialTheme.typography.titleLarge)
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                    )
-                }
-                val rotation by animateFloatAsState(
-                    targetValue = if (expanded) 180f else 0f,
-                    animationSpec = tween(
-                        durationMillis = 320,
-                        easing = FastOutSlowInEasing
-                    ),
-                    label = "chevron_rotation"
-                )
-                Icon(
-                    imageVector = Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Свернуть" else "Развернуть",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = rotation }
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    expandFrom = Alignment.Top
-                ) + fadeIn(
-                    animationSpec = tween(
-                        durationMillis = 220,
-                        delayMillis = 60
-                    )
-                ),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    shrinkTowards = Alignment.Top
-                ) + fadeOut(
-                    animationSpec = tween(durationMillis = 160)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
-
-@Composable
-private fun SettingSwitch(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String? = null
-) {
+private fun SettingsHeader(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .height(SETTINGS_HEADER_HEIGHT)
+            .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(colors.inset)
+                .clickable(role = Role.Button, onClick = onBack)
+                .then(modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Назад",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(20.dp)
+            )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(
+            text = "Настройки приложения",
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
+/** Подпись раздела: 14 Light во вторичном цвете. */
 @Composable
-private fun ChoiceCard(
-    title: String,
-    choices: List<Pair<String, String>>,
-    selected: String,
-    onSelected: (String) -> Unit
-) {
-    Column(
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.pulseColors.textSecondary
+    )
+}
+
+/** Разделитель 1 dp вместо тени. */
+@Composable
+private fun SettingsDivider() {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .height(1.dp)
+            .background(MaterialTheme.pulseColors.border)
+    )
+}
+
+/** Текстовая кнопка строки: 14 Bold в акценте, тап-зона 48. */
+@Composable
+private fun SettingsAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        choices.forEach { (value: String, label: String) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = selected == value,
-                    onClick = { onSelected(value) }
-                )
-                Text(label)
-            }
-        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.pulseColors.accent
+        )
     }
 }
 
+/** Две плитки темы: превью 40, название 12, выбранная — рамка 2 dp. */
 @Composable
-private fun NavigationCard(
-    emoji: String,
-    title: String,
-    subtitle: String,
+private fun ThemeTiles(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ThemeTile(
+            label = "Светлая",
+            previewSurface = colors.themePreviewSurfaceLight,
+            previewAccent = colors.themePreviewAccentLight,
+            selected = selected == THEME_LIGHT,
+            onClick = { onSelect(THEME_LIGHT) },
+            modifier = Modifier.weight(1f)
+        )
+        ThemeTile(
+            label = "Тёмная",
+            previewSurface = colors.themePreviewSurfaceDark,
+            previewAccent = colors.themePreviewAccentDark,
+            selected = selected == THEME_DARK,
+            onClick = { onSelect(THEME_DARK) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** Плитка темы: превью «как будет выглядеть» и подпись под ним. */
+@Composable
+private fun ThemeTile(
+    label: String,
+    previewSurface: Color,
+    previewAccent: Color,
+    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.pulseColors.workoutCard
-        )
+    val colors = MaterialTheme.pulseColors
+    val shape = MaterialTheme.shapes.small
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.card)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) colors.accent else colors.border,
+                shape = shape
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(40.dp)
+                .clip(shape)
+                .background(previewSurface)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(emoji, style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(previewAccent)
+            )
+            Box(
+                modifier = Modifier
+                    .size(width = 40.dp, height = 6.dp)
+                    .clip(CircleShape)
+                    .background(colors.border)
             )
         }
+        Text(
+            text = label,
+            style = if (selected) {
+                MaterialTheme.typography.labelMedium
+            } else {
+                MaterialTheme.typography.labelSmall
+            },
+            color = if (selected) colors.textPrimary else colors.textSecondary
+        )
     }
 }
 
+/** Футер: «Отмена» текстом и primary 52, отступы 16/24/24/24. */
 @Composable
-private fun SessionLogCard(
-    log: SessionLogEntity,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
+private fun SettingsFooter(onCancel: () -> Unit, onSave: () -> Unit) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.pulseColors.workoutCard
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            .navigationBarsPadding()
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    log.templateName,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "Удалить запись тренировки",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClick = onCancel)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                "Дата: ${formatTimestamp(log.startedAt)}",
-                style = MaterialTheme.typography.bodyMedium
+                text = "Отмена",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary
             )
-            Text(
-                sessionStatusText(log),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (log.completedAt == null) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-            Text(
-                "Длительность: ${log.totalDurationSeconds} сек",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (log.totalIntervals > 0) {
-                Text(
-                    "Интервалов пройдено: ${log.completedIntervals} из ${log.totalIntervals}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Подробнее",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
         }
+        PulsePrimaryButton(
+            text = "Сохранить",
+            onClick = onSave,
+            height = 52.dp
+        )
     }
-}
-
-fun formatTimestamp(timestamp: Long): String {
-    return DateFormat.format("dd.MM.yyyy HH:mm", Date(timestamp)).toString()
 }
