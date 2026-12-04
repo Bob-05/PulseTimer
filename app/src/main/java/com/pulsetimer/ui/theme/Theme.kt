@@ -104,6 +104,8 @@ data class PulseTimerColors(
     val berry: Color,
     val berryContainer: Color,
     val berryOnContainer: Color,
+    /** Текст и глиф на сплошной заливке «Ягода» — разрушающая кнопка диалога. */
+    val onBerry: Color,
     /** Семейство «Фиолет»: интервалы, главный акцент. */
     val purple: Color,
     val purpleContainer: Color,
@@ -151,6 +153,7 @@ private val DarkPulseColors = PulseTimerColors(
     berry = Color(0xFFC34962),
     berryContainer = Color(0xFF472A33),
     berryOnContainer = Color(0xFFFF9BB0),
+    onBerry = Color(0xFFFFFFFF),
     purple = Color(0xFF939DE0),
     purpleContainer = Color(0xFF262A3F),
     purpleOnContainer = Color(0xFF939DE0),
@@ -174,6 +177,7 @@ private val LightPulseColors = PulseTimerColors(
     berry = Color(0xFFC34962),
     berryContainer = Color(0xFFFBE5EB),
     berryOnContainer = Color(0xFF8A2945),
+    onBerry = Color(0xFFFFFFFF),
     purple = Color(0xFF5964B1),
     purpleContainer = Color(0xFFE7E9FA),
     purpleOnContainer = Color(0xFF4A55A8),

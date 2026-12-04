@@ -26,14 +26,22 @@ object TutorialTargets {
     const val PREFIX_EXECUTION = "execution."
 
     // --- Главный экран ---
+    /** Кнопка «+» в шапке: добавляет тренировку в начало списка. */
     const val ADD_TEMPLATE = "main.addTemplate"
     const val CARD = "main.card"
     const val CARD_ACTIONS = "main.cardActions"
 
-    /** Карандаш первой карточки: обучение «нажимает» его, чтобы открыть редактор. */
+    /**
+     * «Изменить» в сводке карточки: обучение «нажимает» его, чтобы открыть
+     * интервалы.
+     */
     const val CARD_EDIT = "main.cardEdit"
 
-    /** Карандаш внизу карточки: открывает настройки тренировки. */
+    /**
+     * Кнопка ⋮ в шапке карточки: открывает меню «Настройки тренировки /
+     * Изменить интервалы / Удалить тренировку». Пункты `DropdownMenu` живут в
+     * отдельном окне, поэтому цель — сама кнопка, а не пункт меню.
+     */
     const val CARD_WORKOUT_SETTINGS = "main.cardWorkoutSettings"
     const val START = "main.start"
 

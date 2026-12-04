@@ -284,7 +284,15 @@ fun PulseDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     dismissLabel: String = "Отмена",
-    destructive: Boolean = false
+    destructive: Boolean = false,
+    /**
+     * Цвета основной кнопки. `null` — взять из схемы: `primary` для обычного
+     * действия и `error` для разрушающего. Переопределение нужно там, где
+     * макет красит кнопку плотнее, чем `error`, — например «Завершить
+     * тренировку» заливкой `berry` с белым текстом.
+     */
+    confirmContainer: Color? = null,
+    confirmContent: Color? = null
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         Column(
@@ -318,12 +326,12 @@ fun PulseDialog(
                     text = confirmLabel,
                     onClick = onConfirm,
                     height = 44.dp,
-                    container = if (destructive) {
+                    container = confirmContainer ?: if (destructive) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.primary
                     },
-                    content = if (destructive) {
+                    content = confirmContent ?: if (destructive) {
                         MaterialTheme.colorScheme.onError
                     } else {
                         MaterialTheme.colorScheme.onPrimary

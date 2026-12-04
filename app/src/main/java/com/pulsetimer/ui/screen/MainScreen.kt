@@ -1,30 +1,23 @@
 package com.pulsetimer.ui.screen
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,34 +27,22 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,16 +54,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,9 +70,17 @@ import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.service.TimerService
 import com.pulsetimer.ui.component.IntervalSettingsSheet
+import com.pulsetimer.ui.component.PulseDialog
+import com.pulsetimer.ui.component.PulseIconTile
+import com.pulsetimer.ui.component.PulsePrimaryButton
+import com.pulsetimer.ui.component.PulseProgressBar
 import com.pulsetimer.ui.component.WorkoutSettingsSheet
+import com.pulsetimer.ui.theme.WorkoutIcons
+import com.pulsetimer.ui.theme.familyColor
 import com.pulsetimer.ui.theme.intervalColor
+import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
+import com.pulsetimer.ui.theme.resolveIconKey
 import com.pulsetimer.ui.tutorial.STEP_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.ui.tutorial.TutorialScrollPlan
@@ -112,16 +99,26 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Высота шапки без системных инсетов: логотип и две кнопки по 48. */
+private val HEADER_HEIGHT = 80.dp
 
-/** Высота карточки тренировки в эталоне; на низких экранах она ужимается. */
-private val WORKOUT_CARD_MAX_HEIGHT = 480.dp
-private val WORKOUT_CARD_TOP_PADDING = 32.dp
-private val WORKOUT_CARD_RADIUS = 18.dp
-private val INTERVAL_LIST_RADIUS = 10.dp
-private val INTERVAL_ROW_HEIGHT = 28.dp
-private val INTERVAL_ROW_SPACING = 8.dp
-private val INTERVAL_LIST_PADDING = 10.dp
-private val INTERVAL_EDIT_BUTTON_SIZE = 34.dp
+/** Кнопка шапки: «+» и шестерёнка. */
+private val HEADER_ACTION_SIZE = 48.dp
+
+/** Строка интервала на карточке. */
+private val INTERVAL_ROW_HEIGHT = 64.dp
+
+/** Зазор между строками интервалов — из макета он 4, а не 8. */
+private val INTERVAL_ROW_SPACING = 4.dp
+
+/** Видимая часть ленты: пять строк по 64 и четыре зазора по 4. */
+private val INTERVALS_MAX_HEIGHT = 336.dp
+
+/** Точка пейджера под карточкой. */
+private val PAGER_DOT_SIZE = 8.dp
+
+/** «Стоп» на карточке активной тренировки. */
+private val STOP_BUTTON_WIDTH = 120.dp
 
 @Composable
 fun MainScreen(
@@ -136,7 +133,7 @@ fun MainScreen(
     val templatesLoaded by viewModel.templatesLoaded.collectAsStateWithLifecycle()
 
     // Набор шагов зависит от того, есть ли тренировки: без них показывать
-    // редактор и запуск нечего. Список приходит из базы асинхронно, поэтому
+    // интервалы и запуск нечего. Список приходит из базы асинхронно, поэтому
     // обучение стартует только после первого снимка (см. templatesLoaded).
     val hasWorkouts = templates.isNotEmpty()
     val steps = remember(hasWorkouts) {
@@ -157,7 +154,7 @@ fun MainScreen(
         startDelayMillis = if (settings.tutorialRequested) 0L else STEP_START_DELAY_MILLIS
     )
 
-    MainScreenScaffold(
+    MainScreenContent(
         viewModel = viewModel,
         tutorialTargets = tutorial.targets,
         onStartClick = onStartClick,
@@ -166,20 +163,30 @@ fun MainScreen(
     )
 }
 
+/**
+ * Главный экран по утверждённому макету: шапка 80 с логотипом, «+» и
+ * шестерёнкой, карточка тренировки с лентой интервалов и «СТАРТ», точки
+ * пейджера под карточкой. Активная тренировка и пустой список — состояния
+ * того же экрана, а не отдельные маршруты.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun MainScreenScaffold(
+private fun MainScreenContent(
     viewModel: TimerViewModel,
     tutorialTargets: TutorialTargetRegistry,
     onStartClick: (Long, String) -> Unit,
     onEditClick: (Long) -> Unit,
     onSettingsClick: () -> Unit
 ) {
+    val colors = MaterialTheme.pulseColors
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { templates.size })
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // id карточки, которая сейчас удаляется: пока анимация не доиграла,
+    // повторное нажатие «Удалить» ничего не делает.
     var deletingId by remember { mutableStateOf<Long?>(null) }
 
     // id карточки, для которой УЖЕ завершён скролл и можно запускать
@@ -187,20 +194,19 @@ private fun MainScreenScaffold(
     // остаются невидимыми (см. инициализацию Animatable ниже).
     var readyToAnimateId by remember { mutableStateOf<Long?>(null) }
 
-    // Модальные окна: настройки выбранной тренировки, настройки интервала
-    // и подтверждение удаления. Все три живут на экране, а не в навигации:
-    // так главный экран остаётся виден за затемнением, а обучение подсвечивает
-    // элементы в том же окне.
+    // Модальные окна живут на экране, а не в навигации: главный экран остаётся
+    // виден за затемнением, а обучение подсвечивает элементы того же окна.
     var workoutSettingsTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
     var editingInterval by remember { mutableStateOf<IntervalEntity?>(null) }
     var pendingDelete by remember { mutableStateOf<TemplateEntity?>(null) }
+    var pendingStop by remember { mutableStateOf(false) }
 
     val currentTemplate = templates.getOrNull(pagerState.currentPage)
 
     val hasActiveWorkout =
         (timerState.isRunning || timerState.isPaused) &&
-                !timerState.isFinished &&
-                timerState.templateId > 0L
+            !timerState.isFinished &&
+            timerState.templateId > 0L
 
     /**
      * Запуск тренировки, которая открыта в пейджере. Обучение «нажимает» ту же
@@ -229,7 +235,7 @@ private fun MainScreenScaffold(
 
     // Обучение ведёт пользователя через те же элементы, что и он сам: перед
     // показом шага пейджер листается к первой карточке, а «Далее» на шагах-
-    // переходах открывает редактор, настройки или запускает тренировку.
+    // переходах открывает интервалы, настройки или запускает тренировку.
     val firstCardPlan = remember(pagerState) {
         TutorialScrollPlan(
             prepare = {
@@ -286,61 +292,71 @@ private fun MainScreenScaffold(
             }
     }
 
-
     Scaffold(
-        containerColor = MaterialTheme.pulseColors.screenBackground,
+        containerColor = colors.screenBackground,
         topBar = {
-            MainTopBar(
+            MainHeader(
+                onAdd = {
+                    viewModel.addTemplate("Новая тренировка", "Добавьте описание")
+                },
                 onSettingsClick = onSettingsClick,
                 tutorialTargets = tutorialTargets
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        if (hasActiveWorkout) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ActiveWorkoutCard(
-                    state = timerState,
-                    onResume = {
-                        onStartClick(timerState.templateId, timerState.templateName)
-                    },
-                    onStop = { viewModel.stopTimer() }
-                )
-            }
-            return@Scaffold
-        }
-
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // На низких экранах карточка ужимается, чтобы нижний ряд
-                // «СТАРТ» и «+» оставался видимым без прокрутки.
-                val cardHeight = minOf(
-                    WORKOUT_CARD_MAX_HEIGHT,
-                    (maxHeight - WORKOUT_CARD_TOP_PADDING).coerceAtLeast(240.dp)
-                )
-                if (templates.isEmpty()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when {
+                // Идущая тренировка: вместо списка карточка прогресса.
+                hasActiveWorkout -> {
                     Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Нет тренировок.\nНажмите +, чтобы создать.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ActiveWorkoutCard(
+                            state = timerState,
+                            onResume = {
+                                onStartClick(timerState.templateId, timerState.templateName)
+                            },
+                            onStop = { pendingStop = true }
                         )
                     }
-                } else {
+                }
+
+                // Пустой список: карточка с одним действием и подсказка внизу.
+                templates.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyWorkoutCard(
+                            onCreate = {
+                                viewModel.addTemplate("Новая тренировка", "Добавьте описание")
+                            }
+                        )
+                    }
+                    SwipeHint(
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)
+                    )
+                }
+
+                else -> {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 32.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 24.dp),
                         pageSpacing = 16.dp,
                         // Ключ по id сохраняет визуальную позицию существующих
                         // страниц при вставке/удалении элементов списка.
@@ -401,7 +417,6 @@ private fun MainScreenScaffold(
                             viewModel.clearRecentlyAddedTemplate(template.id)
                         }
 
-
                         // Цели обучения ставим только на первую карточку: у остальных
                         // страниц координаты перетирали бы подсветку друг друга,
                         // а обучение всё равно листает пейджер к первой.
@@ -411,25 +426,26 @@ private fun MainScreenScaffold(
                         } else {
                             Modifier
                         }
+                        // Меню ⋮ — единственная точка действий карточки: обучение
+                        // подсвечивает саму кнопку, потому что пункты DropdownMenu
+                        // живут в отдельном окне и слою обучения недоступны.
                         val actionsTarget = if (isTutorialCard) {
-                            Modifier.tutorialTarget(
-                                tutorialTargets,
-                                TutorialTargets.CARD_ACTIONS
-                            )
+                            Modifier
+                                .tutorialTarget(tutorialTargets, TutorialTargets.CARD_ACTIONS)
+                                .tutorialTarget(
+                                    tutorialTargets,
+                                    TutorialTargets.CARD_WORKOUT_SETTINGS
+                                )
                         } else {
                             Modifier
                         }
-                        // Кнопка ☰: обучение «нажимает» её, чтобы открыть редактор.
                         val editTarget = if (isTutorialCard) {
                             Modifier.tutorialTarget(tutorialTargets, TutorialTargets.CARD_EDIT)
                         } else {
                             Modifier
                         }
-                        val workoutSettingsTarget = if (isTutorialCard) {
-                            Modifier.tutorialTarget(
-                                tutorialTargets,
-                                TutorialTargets.CARD_WORKOUT_SETTINGS
-                            )
+                        val startTarget = if (isTutorialCard) {
+                            Modifier.tutorialTarget(tutorialTargets, TutorialTargets.START)
                         } else {
                             Modifier
                         }
@@ -437,93 +453,53 @@ private fun MainScreenScaffold(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = WORKOUT_CARD_TOP_PADDING),
-                            contentAlignment = Alignment.TopCenter
+                                .padding(top = 16.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             WorkoutCard(
                                 template = template,
                                 intervals = pageIntervals,
-                                height = cardHeight,
                                 onIntervalClick = { interval -> editingInterval = interval },
-                                onOpenEditor = { onEditClick(template.id) },
+                                onOpenIntervals = { onEditClick(template.id) },
                                 onWorkoutSettings = { workoutSettingsTemplate = template },
                                 onDelete = { pendingDelete = template },
-                                modifier = Modifier
-                                    .then(cardTarget)
-                                    .graphicsLayer {
-                                        val combinedScale = deleteScale * entryScale.value
-                                        scaleX = combinedScale
-                                        scaleY = combinedScale
-                                        this.alpha = deleteAlpha * entryAlpha.value
-                                    },
+                                onStart = { startTemplate(template) },
+                                modifier = Modifier.graphicsLayer {
+                                    val combinedScale = deleteScale * entryScale.value
+                                    scaleX = combinedScale
+                                    scaleY = combinedScale
+                                    this.alpha = deleteAlpha * entryAlpha.value
+                                },
+                                cardModifier = cardTarget,
                                 actionsModifier = actionsTarget,
                                 editModifier = editTarget,
-                                workoutSettingsModifier = workoutSettingsTarget
+                                startModifier = startTarget
                             )
                         }
                     }
 
-                    PagerArrow(
-                        direction = -1,
-                        enabled = pagerState.currentPage > 0,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                            }
-                        },
+                    PagerDots(
+                        count = templates.size,
+                        currentPage = pagerState.currentPage,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(y = WORKOUT_CARD_TOP_PADDING + cardHeight / 2f - 24.dp)
-                    )
-                    PagerArrow(
-                        direction = 1,
-                        enabled = pagerState.currentPage < templates.lastIndex,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(y = WORKOUT_CARD_TOP_PADDING + cardHeight / 2f - 24.dp)
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 40.dp)
                     )
                 }
             }
-
-            BottomBar(
-                startEnabled = currentTemplate != null,
-                onStart = { currentTemplate?.let(startTemplate) },
-                onAdd = {
-                    viewModel.addTemplate("Новая тренировка", "Добавьте описание")
-                },
-                startModifier = Modifier.tutorialTarget(
-                    tutorialTargets,
-                    TutorialTargets.START
-                ),
-                addModifier = Modifier.tutorialTarget(
-                    tutorialTargets,
-                    TutorialTargets.ADD_TEMPLATE
-                )
-            )
         }
     }
 
-
-    workoutSettingsTemplate?.let { template ->
-        val index = templates.indexOfFirst { it.id == template.id }
-        WorkoutSettingsSheet(
-            template = template,
-            canMoveUp = index > 0,
-            canMoveDown = index >= 0 && index < templates.lastIndex,
-            onMoveUp = { viewModel.moveTemplate(template.id, -1) },
-            onMoveDown = { viewModel.moveTemplate(template.id, +1) },
-            onSave = { updated ->
-                viewModel.updateTemplate(updated)
-                workoutSettingsTemplate = null
-            },
-            onDismiss = { workoutSettingsTemplate = null }
-        )
-    }
+    WorkoutSettingsTemplateHost(
+        template = workoutSettingsTemplate,
+        templates = templates,
+        onSave = { updated ->
+            viewModel.updateTemplate(updated)
+            workoutSettingsTemplate = null
+        },
+        onMove = { id, direction -> viewModel.moveTemplate(id, direction) },
+        onDismiss = { workoutSettingsTemplate = null }
+    )
 
     editingInterval?.let { interval ->
         IntervalSettingsSheet(
@@ -537,456 +513,470 @@ private fun MainScreenScaffold(
     }
 
     pendingDelete?.let { template ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Удалить тренировку?") },
-            text = {
-                Text(
-                    "Тренировка «${template.name}» и её интервалы будут удалены. " +
-                        "Записи в истории тренировок сохранятся."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDelete = null
-                        if (deletingId != null) return@TextButton
-                        deletingId = template.id
-                        scope.launch {
-                            delay(300)
-                            viewModel.deleteTemplate(template)
-                            deletingId = null
-                        }
+        PulseDialog(
+            title = "Удалить тренировку?",
+            message = "Тренировка «${template.name}» и её интервалы будут удалены. " +
+                "Записи в истории тренировок сохранятся.",
+            confirmLabel = "Удалить",
+            onConfirm = {
+                pendingDelete = null
+                // Повторный тап, пока идёт анимация удаления, ничего не ломает.
+                if (deletingId == null) {
+                    deletingId = template.id
+                    scope.launch {
+                        delay(300)
+                        viewModel.deleteTemplate(template)
+                        deletingId = null
                     }
-                ) {
-                    Text("Удалить")
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Отмена") }
-            }
+            onDismissRequest = { pendingDelete = null },
+            destructive = true,
+            confirmContainer = colors.berry,
+            confirmContent = colors.onBerry
+        )
+    }
+
+    if (pendingStop && hasActiveWorkout) {
+        val reached = (timerState.currentIntervalIndex + 1)
+            .coerceAtMost(timerState.totalIntervals)
+        PulseDialog(
+            title = "Завершить тренировку?",
+            message = "Отсчёт остановится. Прогресс сохранится в истории: " +
+                "$reached из ${timerState.totalIntervals} интервалов.",
+            confirmLabel = "Завершить",
+            onConfirm = {
+                pendingStop = false
+                // Останавливаем отсчёт только после подтверждения.
+                viewModel.stopTimer()
+            },
+            onDismissRequest = { pendingStop = false },
+            destructive = true,
+            confirmContainer = colors.berry,
+            confirmContent = colors.onBerry
         )
     }
 }
 
-/** Верхняя панель: логотип слева, шестерёнка справа, без заголовка. */
+/**
+ * Настройки выбранной тренировки: лист живёт до тех пор, пока выбран шаблон.
+ * Порядок карточек пока меняется здесь — блок «Порядок» уходит в D8.
+ */
 @Composable
-private fun MainTopBar(
+private fun WorkoutSettingsTemplateHost(
+    template: TemplateEntity?,
+    templates: List<TemplateEntity>,
+    onSave: (TemplateEntity) -> Unit,
+    onMove: (Long, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val current = template ?: return
+    val index = templates.indexOfFirst { it.id == current.id }
+    WorkoutSettingsSheet(
+        template = current,
+        canMoveUp = index > 0,
+        canMoveDown = index >= 0 && index < templates.lastIndex,
+        onMoveUp = { onMove(current.id, -1) },
+        onMoveDown = { onMove(current.id, 1) },
+        onSave = onSave,
+        onDismiss = onDismiss
+    )
+}
+
+/**
+ * Шапка: логотип 158×46 слева, «+» и шестерёнка 48×48 справа.
+ * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.
+ */
+@Composable
+private fun MainHeader(
+    onAdd: () -> Unit,
     onSettingsClick: () -> Unit,
     tutorialTargets: TutorialTargetRegistry
 ) {
     val colors = MaterialTheme.pulseColors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 32.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PulseTimerLogo()
-        Spacer(Modifier.weight(1f))
-        IconButton(
-            onClick = onSettingsClick,
-            modifier = Modifier.tutorialTarget(
-                tutorialTargets,
-                TutorialTargets.SETTINGS_ICON
-            )
+    Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HEADER_HEIGHT)
+                .padding(start = 24.dp, end = 24.dp, top = 32.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = "Настройки",
-                tint = colors.gear
-            )
-        }
-    }
-}
-
-
-/**
- * Нижний ряд главного экрана: «СТАРТ» и «+».
- *
- * «+» доступен всегда — и когда тренировок ещё нет, иначе создать первую
- * было бы нечем. «СТАРТ» без выбранной карточки неактивен.
- */
-@Composable
-private fun BottomBar(
-    startEnabled: Boolean,
-    onStart: () -> Unit,
-    onAdd: () -> Unit,
-    startModifier: Modifier = Modifier,
-    addModifier: Modifier = Modifier
-) {
-    val colors = MaterialTheme.pulseColors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp)
-            .padding(top = 8.dp, bottom = 24.dp)
-            .height(64.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Button(
-            onClick = onStart,
-            enabled = startEnabled,
-            modifier = startModifier.weight(1f).fillMaxHeight(),
-            shape = RoundedCornerShape(20.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.accent,
-                contentColor = colors.onAccent,
-                disabledContainerColor = colors.accent.copy(alpha = 0.4f),
-                disabledContentColor = colors.onAccent.copy(alpha = 0.5f)
-            ),
-            contentPadding = PaddingValues(0.dp)
-        ) {
-            Text(
-                text = "СТАРТ",
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    brush = if (startEnabled) {
-                        Brush.linearGradient(
-                            listOf(
-                                colors.startTextStart,
-                                colors.startTextMiddle,
-                                colors.startTextEnd
-                            )
-                        )
-                    } else {
-                        null
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontStyle = FontStyle.Italic
+            PulseTimerLogo()
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HeaderAction(
+                    icon = Icons.Default.Add,
+                    description = "Добавить тренировку",
+                    container = colors.accent,
+                    content = colors.onAccent,
+                    onClick = onAdd,
+                    modifier = Modifier.tutorialTarget(
+                        tutorialTargets,
+                        TutorialTargets.ADD_TEMPLATE
+                    )
                 )
-            )
-        }
-        FloatingActionButton(
-            onClick = onAdd,
-            modifier = addModifier.size(64.dp),
-            shape = CircleShape,
-            containerColor = colors.accent,
-            contentColor = colors.intervalPurple
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Добавить тренировку",
-                modifier = Modifier.size(24.dp)
-            )
+                HeaderAction(
+                    icon = Icons.Default.Settings,
+                    description = "Настройки",
+                    container = colors.inset,
+                    content = colors.textSecondary,
+                    onClick = onSettingsClick,
+                    modifier = Modifier.tutorialTarget(
+                        tutorialTargets,
+                        TutorialTargets.SETTINGS_ICON
+                    )
+                )
+            }
         }
     }
 }
 
+/** Кнопка шапки: квадрат 48 с радиусом 12 и глифом 24. */
+@Composable
+private fun HeaderAction(
+    icon: ImageVector,
+    description: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(HEADER_ACTION_SIZE)
+            .clip(MaterialTheme.shapes.medium)
+            .background(container)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = content,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/** Пустой список: карточка с заголовком 24, пояснением и одной primary 56. */
+@Composable
+private fun EmptyWorkoutCard(onCreate: () -> Unit) {
+    val colors = MaterialTheme.pulseColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Пока нет тренировок",
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.textPrimary
+        )
+        Text(
+            text = "Создайте первую тренировку: название, интервалы, фон и сигналы. " +
+                "Займёт около минуты.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary
+        )
+        PulsePrimaryButton(
+            text = "Создать тренировку",
+            onClick = onCreate,
+            modifier = Modifier.fillMaxWidth(),
+            height = 56.dp
+        )
+    }
+}
+
+/** Подсказка под карточкой: свайп перелистывает тренировки. */
+@Composable
+private fun SwipeHint(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Свайп влево или вправо — перелистывание тренировок",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.pulseColors.textSecondary,
+            textAlign = TextAlign.Center
+        )
+    }
+}
 
 /**
- * Карточка тренировки по эталону: значок, название, описание, лента
- * интервалов и две кнопки внизу — настройки тренировки и удаление.
- *
- * Высота фиксирована (в пределах экрана): карточки разных тренировок не
- * «прыгают» при перелистывании, а длинная лента интервалов прокручивается
- * внутри своего контейнера.
+ * Карточка тренировки: значок, название и описание, меню ⋮, лента интервалов,
+ * сводка и «СТАРТ». Высота — по контенту; лента ограничена видимой частью в
+ * пять строк и прокручивается внутри, поэтому длинная тренировка не «съедает»
+ * кнопку запуска.
  */
 @Composable
 private fun WorkoutCard(
     template: TemplateEntity,
     intervals: List<IntervalEntity>,
-    height: Dp,
     onIntervalClick: (IntervalEntity) -> Unit,
-    onOpenEditor: () -> Unit,
+    onOpenIntervals: () -> Unit,
     onWorkoutSettings: () -> Unit,
     onDelete: () -> Unit,
+    onStart: () -> Unit,
     modifier: Modifier = Modifier,
+    cardModifier: Modifier = Modifier,
     actionsModifier: Modifier = Modifier,
     editModifier: Modifier = Modifier,
-    workoutSettingsModifier: Modifier = Modifier
+    startModifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
+    val iconKey = resolveIconKey(template.iconKey, template.iconEmoji)
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(WORKOUT_CARD_RADIUS))
-            .background(colors.workoutCard)
-            .padding(top = 32.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .then(cardModifier)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        WorkoutIcon(template)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = template.name.ifBlank { "Без названия" },
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontWeight = FontWeight.Bold,
-                fontStyle = FontStyle.Italic
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = template.description.ifBlank { "Без описания" },
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        IntervalList(
-            intervals = intervals,
-            onIntervalClick = onIntervalClick,
-            onOpenEditor = onOpenEditor,
-            editModifier = editModifier,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp)
-        )
-        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PulseIconTile(
+                icon = WorkoutIcons.vector(iconKey),
+                container = colors.inset,
+                content = colors.familyColor(WorkoutIcons.familyOf(iconKey))
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = template.name.ifBlank { "Без названия" },
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = template.description.ifBlank { "Без описания" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(HEADER_ACTION_SIZE)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Button) { menuExpanded = true }
+                        .then(actionsModifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Действия с тренировкой",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Настройки тренировки") },
+                        onClick = {
+                            menuExpanded = false
+                            onWorkoutSettings()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Изменить интервалы") },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenIntervals()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Удалить тренировку",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+
+        IntervalList(intervals = intervals, onIntervalClick = onIntervalClick)
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .then(actionsModifier),
+                .heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onWorkoutSettings,
-                modifier = workoutSettingsModifier
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Настройки тренировки",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Удалить тренировку",
-                    tint = colors.trash
-                )
-            }
-        }
-    }
-}
-
-/**
- * Значок тренировки: эмодзи в жёлтом скруглённом квадрате, как в эталоне.
- * Если эмодзи почему-то пуст, показываем иконку изображения.
- */
-@Composable
-private fun WorkoutIcon(template: TemplateEntity) {
-    val colors = MaterialTheme.pulseColors
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .border(
-                width = 3.dp,
-                color = colors.intervalYellow,
-                shape = RoundedCornerShape(10.dp)
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        if (template.iconEmoji.isBlank()) {
-            Icon(
-                imageVector = Icons.Outlined.Image,
-                contentDescription = null,
-                tint = colors.intervalYellow,
-                modifier = Modifier.size(28.dp)
-            )
-        } else {
             Text(
-                text = template.iconEmoji,
-                style = MaterialTheme.typography.headlineSmall
+                text = intervalSummary(intervals),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Text(
+                text = "Изменить",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.accent,
+                modifier = editModifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Открыть интервалы",
+                        onClick = onOpenIntervals
+                    )
+                    .padding(horizontal = 8.dp, vertical = 12.dp)
             )
         }
+
+        PulsePrimaryButton(
+            text = "СТАРТ",
+            onClick = onStart,
+            modifier = startModifier.fillMaxWidth(),
+            height = 56.dp
+        )
     }
 }
 
-
 /**
- * Лента интервалов внутри карточки.
- *
- * Контейнер прокручивается: интервалов может быть больше, чем помещается в
- * фиксированную высоту карточки. Кнопка ☰ прижата к правому нижнему углу и
- * перекрывает край последней строки, как в эталоне; она открывает полный
- * редактор интервалов.
+ * Лента интервалов внутри карточки: строки 64 с зазором 4, прокрутка внутри
+ * контейнера, чтобы длинная тренировка не растягивала карточку.
  */
 @Composable
 private fun IntervalList(
     intervals: List<IntervalEntity>,
     onIntervalClick: (IntervalEntity) -> Unit,
-    onOpenEditor: () -> Unit,
-    editModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
-    Box(
+    if (intervals.isEmpty()) {
+        Text(
+            text = "Нет интервалов",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+            modifier = modifier.fillMaxWidth().padding(vertical = 24.dp)
+        )
+        return
+    }
+    LazyColumn(
         modifier = modifier
-            .clip(RoundedCornerShape(INTERVAL_LIST_RADIUS))
-            .background(colors.intervalList)
+            .fillMaxWidth()
+            .heightIn(max = INTERVALS_MAX_HEIGHT),
+        verticalArrangement = Arrangement.spacedBy(INTERVAL_ROW_SPACING)
     ) {
-        if (intervals.isEmpty()) {
-            Text(
-                text = "Нет интервалов",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(24.dp)
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(INTERVAL_LIST_PADDING),
-                verticalArrangement = Arrangement.spacedBy(INTERVAL_ROW_SPACING)
-            ) {
-                itemsIndexed(
-                    items = intervals,
-                    key = { _, interval -> interval.id }
-                ) { index, interval ->
-                    IntervalRow(
-                        interval = interval,
-                        isLast = index == intervals.lastIndex,
-                        onClick = { onIntervalClick(interval) }
-                    )
-                }
-            }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(6.dp)
-                .size(INTERVAL_EDIT_BUTTON_SIZE)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.accent)
-                .clickable(role = Role.Button, onClick = onOpenEditor)
-                .then(editModifier)
-                .semantics { contentDescription = "Открыть редактор интервалов" },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                contentDescription = null,
-                tint = colors.onAccent,
-                modifier = Modifier.size(20.dp)
+        itemsIndexed(
+            items = intervals,
+            key = { _, interval -> interval.id }
+        ) { _, interval ->
+            IntervalRow(
+                interval = interval,
+                onClick = { onIntervalClick(interval) }
             )
         }
     }
 }
 
 /**
- * Строка интервала: название слева, длительность справа, карандаш у правого
- * края. Вся строка — одна тап-зона: открывает настройки этого интервала.
- *
- * У последней строки карандаша нет — его место занимает кнопка ☰, поэтому
- * текст сдвигается от неё на ширину кнопки.
+ * Строка интервала: название и время на тинте семейства, шеврон в цвете типа.
+ * Вся строка — одна тап-зона: открывает настройки этого интервала.
  */
 @Composable
 private fun IntervalRow(
     interval: IntervalEntity,
-    isLast: Boolean,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
-    val endPadding = if (isLast) 40.dp else 16.dp
+    val tone = colors.intervalTone(interval.colorHex)
+    val duration = formatIntervalDuration(interval.durationSeconds)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(INTERVAL_ROW_HEIGHT)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(colors.intervalColor(interval.colorHex))
+            .clip(MaterialTheme.shapes.small)
+            .background(tone.container)
             .clickable(
                 role = Role.Button,
                 onClickLabel = "Настроить интервал",
                 onClick = onClick
             )
-            .padding(start = 16.dp, end = endPadding)
+            .padding(horizontal = 12.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Настроить интервал «${interval.name}», " +
-                    "${interval.durationSeconds} секунд"
+                contentDescription = "Настроить интервал «${interval.name}», $duration"
             },
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = interval.name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onInterval,
+            text = interval.name.ifBlank { "Интервал" },
+            style = MaterialTheme.typography.titleMedium,
+            color = tone.content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.width(8.dp))
         Text(
-            text = formatEditorDuration(interval.durationSeconds),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onInterval
+            text = duration,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary
         )
-        if (!isLast) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = null,
-                tint = colors.onInterval,
-                modifier = Modifier.size(16.dp)
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = tone.content,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/** Точки пейджера под карточкой: активная — акцент, остальные — цвет границы. */
+@Composable
+private fun PagerDots(
+    count: Int,
+    currentPage: Int,
+    modifier: Modifier = Modifier
+) {
+    if (count <= 1) return
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(count) { index ->
+            Box(
+                modifier = Modifier
+                    .size(PAGER_DOT_SIZE)
+                    .clip(CircleShape)
+                    .background(if (index == currentPage) colors.accent else colors.border)
             )
         }
     }
 }
 
-
 /**
- * Стрелка перелистывания тренировок.
- *
- * Тап-зона 48 dp, а сама иконка 20 dp прижата к внешнему краю — так стрелка
- * остаётся в поле карточки, не наезжая на её содержимое. Неактивная стрелка
- * видна, но приглушена: понятно, что страниц больше нет.
- */
-@Composable
-private fun PagerArrow(
-    direction: Int,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = MaterialTheme.pulseColors
-    val isLeft = direction < 0
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
-    ) {
-        Icon(
-            imageVector = if (isLeft) {
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft
-            } else {
-                Icons.AutoMirrored.Filled.KeyboardArrowRight
-            },
-            contentDescription = if (isLeft) {
-                "Предыдущая тренировка"
-            } else {
-                "Следующая тренировка"
-            },
-            tint = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                colors.pagerArrowDisabled
-            },
-            modifier = Modifier
-                .padding(horizontal = 8.dp)
-                .size(20.dp)
-        )
-    }
-}
-
-/**
- * Карточка идущей тренировки. Это отдельное состояние главного экрана, а не
- * элемент эталона: пока тренировка запущена, вместо списка показываем прогресс
- * и кнопки «Вернуться» / «Стоп».
+ * Карточка идущей тренировки — состояние главного экрана, а не отдельный
+ * маршрут: статус с точкой, название, фаза, таймер 64, прогресс 8 и кнопки
+ * «Вернуться» / «Стоп». Подтверждение остановки спрашивает экран.
  */
 @Composable
 private fun ActiveWorkoutCard(
@@ -995,102 +985,149 @@ private fun ActiveWorkoutCard(
     onStop: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
-    val pulse = rememberInfiniteTransition(label = "active_workout")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dot_alpha"
-    )
-    val dotColor = if (state.isPaused) {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val isPaused = state.isPaused
+    val progress = if (state.totalIntervals > 0) {
+        (state.currentIntervalIndex + 1f) / state.totalIntervals
     } else {
-        colors.intervalGreen
+        0f
     }
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onResume),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.card)
+            .clickable(role = Role.Button, onClick = onResume)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (isPaused) colors.textSecondary else colors.mint)
+            )
+            Text(
+                text = if (isPaused) "Пауза" else "Активная тренировка",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary
+            )
+        }
+        Text(
+            text = state.templateName.ifBlank { "Тренировка" },
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = phaseLabel(state),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary
+        )
+        Text(
+            text = formatTime(state.timeRemainingSeconds),
+            style = MaterialTheme.typography.displayMedium,
+            color = if (isPaused) colors.textSecondary else colors.textPrimary
+        )
+        PulseProgressBar(
+            progress = progress,
+            color = colors.intervalColor(state.currentIntervalColor)
+        )
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .graphicsLayer { alpha = if (state.isPaused) 0.5f else dotAlpha }
-                        .background(color = dotColor, shape = CircleShape)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (state.isPaused) "Пауза" else "Активная тренировка",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = state.templateName.ifEmpty { "Тренировка" },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+            PulsePrimaryButton(
+                text = "Вернуться",
+                onClick = onResume,
+                modifier = Modifier.weight(1f),
+                height = 56.dp
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = state.currentIntervalName.ifEmpty { "…" },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = formatTime(state.timeRemainingSeconds),
-                style = MaterialTheme.typography.displayMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Интервал ${state.currentIntervalIndex + 1} из ${state.totalIntervals}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Box(
+                modifier = Modifier
+                    .width(STOP_BUTTON_WIDTH)
+                    .height(56.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(colors.inset)
+                    .clickable(role = Role.Button, onClick = onStop),
+                contentAlignment = Alignment.Center
             ) {
-                Button(
-                    onClick = onResume,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Text("Вернуться", fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onStop,
-                    modifier = Modifier.height(56.dp),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Text("Стоп")
-                }
+                Text(
+                    text = "Стоп",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.berryOnContainer
+                )
             }
         }
+        Text(
+            text = if (isPaused) {
+                "Отсчёт приостановлен — вернитесь, чтобы продолжить"
+            } else {
+                "Отсчёт продолжается в фоне и в шторке уведомлений"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary
+        )
     }
 }
+
+/** «Работа · интервал 3 из 8» — фаза и позиция в очереди. */
+private fun phaseLabel(state: TimerService.ServiceTimerState): String {
+    val name = state.currentIntervalName.ifBlank { "…" }
+    val index = (state.currentIntervalIndex + 1).coerceAtMost(state.totalIntervals)
+    return "$name · интервал $index из ${state.totalIntervals}"
+}
+
+/**
+ * Длительность так, как в макете: «10 с», «1 мин 20 с».
+ * Единицы отделены неразрывным пробелом, чтобы не переносились.
+ */
+internal fun formatIntervalDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    val rest = safe % 60
+    return when {
+        hours > 0 && minutes > 0 -> "$hours\u00A0ч $minutes\u00A0мин"
+        hours > 0 -> "$hours\u00A0ч"
+        minutes > 0 && rest > 0 -> "$minutes\u00A0мин $rest\u00A0с"
+        minutes > 0 -> "$minutes\u00A0мин"
+        else -> "$safe\u00A0с"
+    }
+}
+
+/** Сводка под лентой: «5 интервалов · 1 мин 20 с». */
+internal fun intervalSummary(intervals: List<IntervalEntity>): String {
+    val total = intervals.sumOf { it.durationSeconds }
+    return "${intervals.size} ${intervalsWord(intervals.size)} · " +
+        formatIntervalDuration(total)
+}
+
+/** Русская форма слова «интервал» для счётчика. */
+internal fun intervalsWord(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    return when {
+        mod100 in 11..14 -> "интервалов"
+        mod10 == 1 -> "интервал"
+        mod10 in 2..4 -> "интервала"
+        else -> "интервалов"
+    }
+}
+
+
+
+
+
+
+
+
+
