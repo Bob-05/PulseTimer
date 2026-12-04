@@ -7,8 +7,6 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,6 +82,16 @@ private val INTERVALS_DRAG_TOUCH_TARGET = 48.dp
 
 /** Тап-зона меню ⋮ — 48 dp из дизайн-системы. */
 private val INTERVALS_ACTION_TARGET = 48.dp
+
+/**
+ * Чипы блока «Добавить интервал» идут по два в ряд.
+ *
+ * `FlowRow` — экспериментальный API, и его ABI зависит от версии
+ * `foundation-layout`: при рассогласовании версий вызов падал с
+ * `NoSuchMethodError`. Ручная раскладка по два чипа даёт тот же вид и не
+ * зависит от экспериментального API.
+ */
+private const val INTERVALS_CHIPS_PER_ROW = 2
 
 /** Предел ожидания копии в списке перед прокруткой к ней (best-effort). */
 private const val INTERVALS_COPY_SCROLL_TIMEOUT_MILLIS = 1_000L
@@ -613,7 +621,6 @@ private fun DragDots(color: Color) {
  * Блок «Добавить интервал»: подпись 14 Light и чипы-пресеты 40 dp.
  * «Свой интервал» — единственный чип с акцентной рамкой: он открывает форму.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddIntervalBlock(
     onAddPreset: (List<IntervalSpec>) -> Unit,
@@ -621,6 +628,16 @@ private fun AddIntervalBlock(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
+    val chips = INTERVALS_PRESETS.map { preset ->
+        AddIntervalChip(
+            label = preset.label,
+            onClick = { onAddPreset(preset.specs) }
+        )
+    } + AddIntervalChip(
+        label = "Свой интервал",
+        accent = true,
+        onClick = onCreateCustom
+    )
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -630,24 +647,35 @@ private fun AddIntervalBlock(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            INTERVALS_PRESETS.forEach { preset ->
-                PresetChip(
-                    label = preset.label,
-                    onClick = { onAddPreset(preset.specs) }
-                )
+            chips.chunked(INTERVALS_CHIPS_PER_ROW).forEach { rowChips ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    rowChips.forEach { chip ->
+                        PresetChip(
+                            label = chip.label,
+                            accent = chip.accent,
+                            onClick = chip.onClick
+                        )
+                    }
+                }
             }
-            PresetChip(
-                label = "Свой интервал",
-                accent = true,
-                onClick = onCreateCustom
-            )
         }
     }
 }
+
+/** Чип блока добавления: подпись, акцентная рамка и обработчик тапа. */
+private class AddIntervalChip(
+    val label: String,
+    val onClick: () -> Unit,
+    val accent: Boolean = false
+)
 
 /** Чип пресета: высота 40, радиус 12, плюс 16 и подпись 14 Bold. */
 @Composable

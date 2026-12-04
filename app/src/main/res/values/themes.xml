@@ -4,7 +4,7 @@
     <style name="Theme.PulseTimer" parent="android:Theme.Material.Light.NoActionBar" />
 
     <style name="Theme.PulseTimer.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#0B0B0B</item>
+        <item name="windowSplashScreenBackground">#15171B</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
         <item name="windowSplashScreenAnimationDuration">700</item>
         <item name="postSplashScreenTheme">@style/Theme.PulseTimer</item>

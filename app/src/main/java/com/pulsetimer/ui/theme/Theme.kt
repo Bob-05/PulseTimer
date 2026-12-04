@@ -100,6 +100,16 @@ data class PulseTimerColors(
     val onAccent: Color,
     val textPrimary: Color,
     val textSecondary: Color,
+    /**
+     * Градиент марки — те же два цвета и то же направление, что в
+     * `res/drawable/pulsetimer_logo.xml`.
+     *
+     * Марка — единственное место, где градиент разрешён: это сам знак, а не
+     * декоративный фон. Значения одинаковы в обеих темах, потому что логотип —
+     * один и тот же ассет; меняется только подложка под ним.
+     */
+    val logoGradientStart: Color,
+    val logoGradientEnd: Color,
     /** Семейство «Ягода»: силовые, работа, удаление. */
     val berry: Color,
     val berryContainer: Color,
@@ -144,6 +154,8 @@ private val DarkPulseColors = PulseTimerColors(
     onAccent = Color(0xFF15171B),
     textPrimary = Color(0xFFF3F4F6),
     textSecondary = Color(0xFFA8B0BD),
+    logoGradientStart = Color(0xFFC34962),
+    logoGradientEnd = Color(0xFF5166B8),
     berry = Color(0xFFC34962),
     berryContainer = Color(0xFF472A33),
     berryOnContainer = Color(0xFFFF9BB0),
@@ -172,6 +184,8 @@ private val LightPulseColors = PulseTimerColors(
     onAccent = Color(0xFFFFFFFF),
     textPrimary = Color(0xFF202329),
     textSecondary = Color(0xFF5D6675),
+    logoGradientStart = Color(0xFFC34962),
+    logoGradientEnd = Color(0xFF5166B8),
     berry = Color(0xFFC34962),
     berryContainer = Color(0xFFFBE5EB),
     berryOnContainer = Color(0xFF8A2945),

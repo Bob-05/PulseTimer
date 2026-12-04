@@ -10,27 +10,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +39,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.speech.SpeechEngine
+import com.pulsetimer.ui.component.LogoSlot
+import com.pulsetimer.ui.component.headerLogoSlot
 import com.pulsetimer.ui.navigation.Screen
 import com.pulsetimer.ui.screen.ExecutionScreen
 import com.pulsetimer.ui.screen.HistoryScreen
@@ -78,68 +78,21 @@ class MainActivity : ComponentActivity() {
             SpeechEngine.warmUp(this)
         }
         setContent {
-            // saveable — при повороте экрана анимация появления не повторяется.
-            var showAppContent by rememberSaveable { mutableStateOf(false) }
+            // Настройки читаются до первого кадра: от них зависит тема экрана
+            // запуска, иначе в светлой теме он остаётся тёмным.
+            val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
+
+            // Экран запуска — слой поверх настоящего экрана, а не отдельная
+            // ветка композиции: только так марка может «сесть» в шапку, а
+            // контент проявиться из-под неё без вспышки между состояниями.
             var showLaunchAnimation by remember {
                 mutableStateOf(!launchAnimationShown)
             }
             if (showLaunchAnimation) {
+                // Флаг выставляется сразу: если процесс умрёт посреди анимации,
+                // при следующем старте она не повторится.
                 launchAnimationShown = true
-                LaunchAnimationScreen {
-                    launchAnimationShown = true
-                    showLaunchAnimation = false
-                }
-                return@setContent
             }
-
-            // Запускается ровно один раз — на первом кадре дерева после сплеша.
-            LaunchedEffect(Unit) {
-                showAppContent = true
-            }
-
-            val density = LocalDensity.current
-            // graphicsLayer.translationY работает в пикселях, поэтому dp → px
-            // конвертируем один раз.
-            val initialOffsetPx = remember(density) {
-                with(density) { 20.dp.toPx() }
-            }
-
-            val contentAlpha by animateFloatAsState(
-                targetValue = if (showAppContent) 1f else 0f,
-                animationSpec = tween(
-                    durationMillis = 700,
-                    easing = FastOutSlowInEasing
-                ),
-                label = "app_content_alpha"
-            )
-            val contentScale by animateFloatAsState(
-                targetValue = if (showAppContent) 1f else 0.94f,
-                animationSpec = tween(
-                    durationMillis = 800,
-                    easing = FastOutSlowInEasing
-                ),
-                label = "app_content_scale"
-            )
-            val contentOffsetY by animateFloatAsState(
-                targetValue = if (showAppContent) 0f else initialOffsetPx,
-                animationSpec = tween(
-                    durationMillis = 800,
-                    easing = FastOutSlowInEasing
-                ),
-                label = "app_content_offset_y"
-            )
-            // Blur 6dp → 0 за 400 мс. На API < 31 Modifier.blur — no-op,
-            // на новых версиях даёт эффект «наведения резкости».
-            val contentBlur by animateFloatAsState(
-                targetValue = if (showAppContent) 0f else 6f,
-                animationSpec = tween(
-                    durationMillis = 400,
-                    easing = FastOutSlowInEasing
-                ),
-                label = "app_content_blur"
-            )
-
-            val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
 
             // Разрешение на уведомления запрашиваем ТОЛЬКО после того,
             // как пользователь явно принял политику и соглашение.
@@ -158,6 +111,19 @@ class MainActivity : ComponentActivity() {
             }
 
             PulseTimerTheme(themeName = settings.theme) {
+                // startDestination фиксируем на момент первой композиции.
+                // Иначе Navigation Compose пересоздаст граф при смене флага
+                // согласия и сбросит стек. От него же зависит, куда сядет марка
+                // после анимации запуска.
+                val startDestination = remember {
+                    val initial = AppSettingsStore.settings.value
+                    when {
+                        !initial.legalConsentAccepted -> Screen.LegalConsent.route
+                        !initial.onboardingCompleted -> Screen.Onboarding.route
+                        else -> Screen.Main.route
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -179,32 +145,11 @@ class MainActivity : ComponentActivity() {
                     // его, а не выходит из приложения.
                     BackHandler(enabled = tutorial.isRunning) { tutorial.finish() }
 
-                    // Фон Surface всегда непрозрачный — анимируется только
-                    // контент, поэтому нет вспышек window background.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .blur(contentBlur.dp)
-                            .graphicsLayer {
-                                alpha = contentAlpha
-                                scaleX = contentScale
-                                scaleY = contentScale
-                                translationY = contentOffsetY
-                            }
-                    ) {
+                    // Контент не двигаем и не масштабируем: марка на входе должна
+                    // совпасть с логотипом в шапке пиксель в пиксель, иначе на
+                    // стыке виден сдвиг. Появление обеспечивает пелена запуска.
+                    Box(modifier = Modifier.fillMaxSize()) {
                         val navController = rememberNavController()
-
-                        // startDestination фиксируем на момент первой композиции.
-                        // Иначе Navigation Compose пересоздаст граф при смене
-                        // флага согласия и сбросит стек.
-                        val startDestination = remember {
-                            val initial = AppSettingsStore.settings.value
-                            when {
-                                !initial.legalConsentAccepted -> Screen.LegalConsent.route
-                                !initial.onboardingCompleted -> Screen.Onboarding.route
-                                else -> Screen.Main.route
-                            }
-                        }
 
                         NavHost(
                             navController = navController,
@@ -361,13 +306,24 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Запуск рисуется поверх навигации, но под слоем обучения:
+                        // пелена уходит, марка садится в шапку, и только после
+                        // этого оверлей снимается — стыка не видно.
+                        if (showLaunchAnimation) {
+                            LaunchAnimationScreen(
+                                target = launchLogoTarget(startDestination),
+                                onFinished = {
+                                    launchAnimationShown = true
+                                    showLaunchAnimation = false
+                                }
+                            )
+                        }
                     }
 
-                    // Слой обучения — сосед анимируемого контента, а не его часть:
-                    // координаты целей приходят в оконной системе, поэтому
-                    // появление контента (масштаб, сдвиг) не должно уводить
-                    // подсветку в сторону. Затемнение тут ни при чём — контент
-                    // под ним продолжает жить (таймер тренировки идёт).
+                    // Слой обучения — сосед контента, а не его часть: координаты
+                    // целей приходят в оконной системе, поэтому подсветка не
+                    // зависит от прокрутки и переходов. Затемнение тут ни при чём —
+                    // контент под ним продолжает жить (таймер тренировки идёт).
                     if (tutorial.isRunning) {
                         CoachMarkOverlay(controller = tutorial)
                     }
@@ -396,6 +352,32 @@ class MainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+}
+
+/**
+ * Куда «садится» марка после анимации запуска.
+ *
+ * Координаты повторяют шапку целевого экрана: главный центрирует логотип в
+ * шапке 80, согласие ставит его сразу под отступом. На онбординге логотипа в
+ * шапке нет — там марка просто гаснет (`null`).
+ */
+@Composable
+private fun launchLogoTarget(startDestination: String): LogoSlot? = when (startDestination) {
+    Screen.Main.route -> headerLogoSlot(
+        statusBarTop = WindowInsets.statusBars
+            .asPaddingValues()
+            .calculateTopPadding(),
+        centeredInHeader = true
+    )
+
+    Screen.LegalConsent.route -> headerLogoSlot(
+        statusBarTop = WindowInsets.safeDrawing
+            .asPaddingValues()
+            .calculateTopPadding(),
+        centeredInHeader = false
+    )
+
+    else -> null
 }
 
 private const val STATE_LAUNCH_ANIMATION_SHOWN = "launch_animation_shown"
