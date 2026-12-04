@@ -6,21 +6,26 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,28 +34,51 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.pulsetimer.ui.theme.pulseColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Та же длительность, что и CUSTOM_SIGNAL_MAX_DURATION_MS в TimerService.
  * Дублирование осознанное: UI-компонент не должен зависеть от сервиса.
  */
-private const val PREVIEW_DURATION_MS = 1_000L
+private const val PREVIEW_DURATION_SECONDS = 1
 
 /**
- * Диалог подтверждения пользовательского сигнала.
+ * Высоты полос волны из макета `128:3739`: форма фиксирована, чтобы волна не
+ * «прыгала» при каждой рекомпозиции и одинаково выглядела на всех устройствах.
+ */
+private val WAVE_BAR_HEIGHTS = listOf(
+    18, 28, 40, 34, 22, 30, 44, 36, 20, 26,
+    38, 46, 30, 22, 34, 40, 26, 18, 30, 42,
+    36, 24, 32, 40, 28, 20, 34, 44, 30, 24
+)
+
+/**
+ * Диалог подтверждения пользовательского сигнала (макет `128:3736`).
  *
- * Если исходный файл длиннее 1 секунды — показывает слайдер, которым
- * можно выбрать, с какой секунды начинать воспроизведение. Итоговый
- * фрагмент всегда длится [PREVIEW_DURATION_MS]. Та же логика применяется
- * при реальном воспроизведении в TimerService (seekTo + авто-стоп).
+ * Геометрия как у [PulseDialog]: 420 dp, радиус 24, padding 24, заголовок 20,
+ * кнопки 44. Вместо слайдера — полоса-волна: тап по ней выбирает начало
+ * фрагмента, а для экранного диктора у полосы есть действие `setProgress`.
+ * Итоговый фрагмент всегда длится [PREVIEW_DURATION_SECONDS] секунду — так же,
+ * как воспроизводит сервис таймера.
  *
  * @param signalUri URI выбранного файла.
  * @param initialStartMs начальное смещение (для «изменить фрагмент» без смены файла).
@@ -66,6 +94,7 @@ fun CustomSignalEditorDialog(
     onPreviewError: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val colors = MaterialTheme.pulseColors
 
     val displayName = remember(signalUri) {
         queryDisplayName(context, signalUri)
@@ -82,8 +111,8 @@ fun CustomSignalEditorDialog(
     }
 
     val maxStartMs = remember(durationMs) {
-        val d = durationMs ?: 0
-        (d - PREVIEW_DURATION_MS).coerceAtLeast(0L).toInt()
+        val total = durationMs ?: 0
+        (total - PREVIEW_DURATION_SECONDS * 1_000).coerceAtLeast(0)
     }
 
     var startMs by remember(signalUri) {
@@ -167,10 +196,10 @@ fun CustomSignalEditorDialog(
         }
     }
 
-    // Авто-стоп превью через 1 сек — зеркалит поведение TimerService.
+    // Авто-стоп превью через 1 секунду — зеркалит поведение TimerService.
     LaunchedEffect(player) {
         if (player == null) return@LaunchedEffect
-        delay(PREVIEW_DURATION_MS)
+        delay(PREVIEW_DURATION_SECONDS * 1_000L)
         stopPreview()
     }
 
@@ -178,71 +207,169 @@ fun CustomSignalEditorDialog(
     DisposableEffect(Unit) { onDispose { stopPreview() } }
 
     val isPlaying = player != null
-    val showSlider = (durationMs ?: 0) > PREVIEW_DURATION_MS
+    val totalMs = durationMs ?: 0
+    val showPicker = totalMs > PREVIEW_DURATION_SECONDS * 1_000
+    val progress = if (maxStartMs > 0) startMs.toFloat() / maxStartMs else 0f
 
-    AlertDialog(
-        onDismissRequest = { stopPreview(); onDismiss() },
-        title = { Text("Свой сигнал") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Dialog(onDismissRequest = { stopPreview(); onDismiss() }) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(colors.card)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Свой сигнал",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
+            Text(
+                text = signalSubtitle(displayName, durationMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            SignalWavePicker(
+                progress = progress,
+                enabled = showPicker,
+                onProgressChange = { value ->
+                    startMs = (value * maxStartMs).roundToInt().coerceIn(0, maxStartMs)
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = "Начало фрагмента",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
                 )
-
-                val durationText = durationMs?.let { formatMs(it) } ?: "…"
                 Text(
-                    text = "Длительность файла: $durationText. " +
-                            "В тренировке сигнал звучит не дольше " +
-                            formatMs(PREVIEW_DURATION_MS.toInt()) + ".",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = formatStart(startMs),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
                 )
+            }
 
-                if (showSlider) {
+            PulseOutlinedButton(
+                text = if (isPlaying) "Остановить" else "Прослушать",
+                onClick = { if (isPlaying) stopPreview() else startPreview() },
+                modifier = Modifier.fillMaxWidth(),
+                height = 44.dp
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable(role = Role.Button) {
+                            stopPreview()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = "Фрагмент: ${formatMs(startMs)} – " +
-                                formatMs(startMs + PREVIEW_DURATION_MS.toInt()) +
-                                " из $durationText",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Slider(
-                        value = startMs.toFloat(),
-                        onValueChange = { raw ->
-                            startMs = raw.toInt().coerceIn(0, maxStartMs)
-                        },
-                        valueRange = 0f..maxStartMs.toFloat(),
-                        modifier = Modifier.fillMaxWidth()
+                        text = "Отмена",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
                     )
                 }
+                PulsePrimaryButton(
+                    text = "Сохранить",
+                    onClick = {
+                        stopPreview()
+                        onSave(startMs.coerceIn(0, maxStartMs))
+                    },
+                    height = 44.dp
+                )
+            }
+        }
+    }
+}
 
-                OutlinedButton(
-                    onClick = { if (isPlaying) stopPreview() else startPreview() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = null
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (isPlaying) "Остановить"
-                        else "Прослушать (${formatMs(PREVIEW_DURATION_MS.toInt())})"
-                    )
+/**
+ * Полоса выбора начала фрагмента: волна из макета в тинте `purple`.
+ *
+ * Полоса — это и индикатор, и контрол: тап задаёт позицию, а у экранного диктора
+ * есть действие `setProgress`, поэтому выбор работает и без точного попадания.
+ */
+@Composable
+private fun SignalWavePicker(
+    progress: Float,
+    enabled: Boolean,
+    onProgressChange: (Float) -> Unit
+) {
+    val colors = MaterialTheme.pulseColors
+    val clamped = progress.coerceIn(0f, 1f)
+    val activeBars = (clamped * WAVE_BAR_HEIGHTS.size).roundToInt()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(colors.inset)
+            .pointerInput(enabled) {
+                if (enabled) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) {
+                            onProgressChange((offset.x / size.width).coerceIn(0f, 1f))
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                stopPreview()
-                onSave(startMs.coerceIn(0, maxStartMs))
-            }) { Text("Сохранить") }
-        },
-        dismissButton = {
-            TextButton(onClick = { stopPreview(); onDismiss() }) { Text("Отмена") }
+            .semantics {
+                contentDescription = "Начало фрагмента"
+                progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                if (enabled) {
+                    setProgress { target ->
+                        onProgressChange(target.coerceIn(0f, 1f))
+                        true
+                    }
+                }
+            }
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        WAVE_BAR_HEIGHTS.forEachIndexed { index, barHeight ->
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(barHeight.dp)
+                    .clip(CircleShape)
+                    .background(if (index < activeBars) colors.accent else colors.border)
+            )
         }
+    }
+}
+
+/** Подпись под заголовком: имя файла и его длительность. */
+private fun signalSubtitle(displayName: String, durationMs: Int?): String =
+    if (durationMs == null) displayName else "$displayName · длина ${durationMs / 1_000} с"
+
+/** Начало фрагмента в формате `03:45`. */
+private fun formatStart(ms: Int): String {
+    val totalSeconds = ms / 1_000
+    return String.format(
+        Locale.getDefault(),
+        "%02d:%02d",
+        totalSeconds / 60,
+        totalSeconds % 60
     )
 }
 
@@ -270,8 +397,5 @@ private fun readAudioDurationMs(context: Context, uri: Uri): Int? = runCatching 
         runCatching { retriever.release() }
     }
 }.getOrNull()
-
-private fun formatMs(ms: Int): String =
-    String.format(Locale.getDefault(), "%.1f с", ms / 1000f)
 
 private const val TAG = "CustomSignalEditor"
