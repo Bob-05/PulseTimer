@@ -945,7 +945,7 @@ private fun SettingsHeader(onBack: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
         Text(
-            text = "Настройки приложения",
+            text = "Настройки",
             style = MaterialTheme.typography.headlineMedium,
             color = colors.textPrimary,
             maxLines = 1,

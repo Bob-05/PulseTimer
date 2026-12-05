@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,7 +131,17 @@ fun MainScreen(
     tutorial: TutorialController,
     viewModel: TimerViewModel = viewModel(),
     onStartClick: (Long, String) -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    /**
+     * Запуск приложения ещё на экране. Пока он идёт, обучение не стартует:
+     * его задержка приходится ровно на посадку марки.
+     */
+    launchInProgress: Boolean = false,
+    /**
+     * Экран отрисовал первый кадр с данными. По этому сигналу стартует
+     * таймлайн запуска, чтобы волна не делила кадры с композицией карточки.
+     */
+    onContentReady: () -> Unit = {}
 ) {
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle()
@@ -147,7 +158,9 @@ fun MainScreen(
     TutorialTrigger(
         controller = tutorial,
         steps = steps,
-        enabled = templatesLoaded && (
+        // Запуск приложения перекрывает экран: подсветка обучения в этот момент
+        // монтировала бы полноэкранный слой ровно на посадке марки.
+        enabled = templatesLoaded && !launchInProgress && (
             settings.tutorialRequested ||
                 (!settings.tutorialCompleted && settings.onboardingCompleted)
             ),
@@ -162,6 +175,8 @@ fun MainScreen(
         tutorial = tutorial,
         viewModel = viewModel,
         tutorialTargets = tutorial.targets,
+        templatesLoaded = templatesLoaded,
+        onContentReady = onContentReady,
         onStartClick = onStartClick,
         onSettingsClick = onSettingsClick
     )
@@ -179,6 +194,8 @@ private fun MainScreenContent(
     tutorial: TutorialController,
     viewModel: TimerViewModel,
     tutorialTargets: TutorialTargetRegistry,
+    templatesLoaded: Boolean,
+    onContentReady: () -> Unit,
     onStartClick: (Long, String) -> Unit,
     onSettingsClick: () -> Unit
 ) {
@@ -215,6 +232,18 @@ private fun MainScreenContent(
         (timerState.isRunning || timerState.isPaused) &&
             !timerState.isFinished &&
             timerState.templateId > 0L
+
+    // Сигнал анимации запуска: экран под пеленой уже нарисован. Для пустого
+    // списка и идущей тренировки данных из второго запроса нет — сообщаем сразу
+    // после кадра. Непустой список ждёт интервалы первой карточки (см. пейджер):
+    // без этого второй запрос Room приходился ровно на посадку марки.
+    LaunchedEffect(templatesLoaded, templates.isEmpty(), hasActiveWorkout) {
+        if (!templatesLoaded) return@LaunchedEffect
+        if (templates.isEmpty() || hasActiveWorkout) {
+            withFrameNanos { }
+            onContentReady()
+        }
+    }
 
     /**
      * Запуск тренировки, которая открыта в пейджере. Обучение «нажимает» ту же
@@ -371,9 +400,21 @@ private fun MainScreenContent(
                         key = { page -> templates.getOrNull(page)?.id ?: page }
                     ) { page ->
                         val template = templates.getOrNull(page) ?: return@HorizontalPager
+                        // `null` — первый снимок интервалов ещё не пришёл. От
+                        // пустого списка его нужно отличать: анимации запуска
+                        // важно знать, что карточка уже нарисована полностью.
                         val pageIntervals by remember(template.id) {
                             viewModel.intervalsForTemplate(template.id)
-                        }.collectAsStateWithLifecycle(emptyList())
+                        }.collectAsStateWithLifecycle(initialValue = null)
+
+                        if (page == 0) {
+                            LaunchedEffect(pageIntervals, templatesLoaded) {
+                                if (pageIntervals != null && templatesLoaded) {
+                                    withFrameNanos { }
+                                    onContentReady()
+                                }
+                            }
+                        }
 
                         val isDeleting = deletingId == template.id
                         val deleteScale by animateFloatAsState(
@@ -466,7 +507,7 @@ private fun MainScreenContent(
                         ) {
                             WorkoutCard(
                                 template = template,
-                                intervals = pageIntervals,
+                                intervals = pageIntervals ?: emptyList(),
                                 onIntervalClick = { interval -> editingInterval = interval },
                                 onOpenIntervals = { intervalsTemplate = template },
                                 onWorkoutSettings = { workoutSettingsTemplate = template },

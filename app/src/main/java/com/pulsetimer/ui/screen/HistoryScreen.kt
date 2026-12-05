@@ -225,7 +225,7 @@ private fun HistoryHeader(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "История тренировок",
+                text = "История",
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary,
                 maxLines = 1,

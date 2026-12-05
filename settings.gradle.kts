@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "PulseTimer"
 include(":app")
+include(":baselineprofile")

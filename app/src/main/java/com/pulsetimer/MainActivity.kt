@@ -38,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.debug.LaunchFrameMonitor
+import com.pulsetimer.debug.isDebuggableBuild
 import com.pulsetimer.speech.SpeechEngine
 import com.pulsetimer.ui.component.LogoSlot
 import com.pulsetimer.ui.component.headerLogoSlot
@@ -54,10 +56,18 @@ import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.viewmodel.TimerViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private var launchAnimationShown = false
+
+    /**
+     * Кадровый замер окна запуска. Живёт только в отладочной сборке и только
+     * на том старте процесса, где показывается анимация.
+     */
+    private var launchFrameMonitor: LaunchFrameMonitor? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -72,10 +82,10 @@ class MainActivity : ComponentActivity() {
         ) ?: false
         enableEdgeToEdge()
         AppSettingsStore.initialize(this)
-        // Прогреваем TTS заранее, пока пользователь ходит по экранам —
-        // тогда старт тренировки не ждёт инициализации движка.
-        if (AppSettingsStore.settings.value.voiceEnabled) {
-            SpeechEngine.warmUp(this)
+        // Кадровый замер ставится до первого кадра: слушатель окна собирает
+        // окно запуска целиком и печатает сводку в onFinished анимации.
+        if (!launchAnimationShown && isDebuggableBuild()) {
+            launchFrameMonitor = LaunchFrameMonitor.install(window)
         }
         setContent {
             // Настройки читаются до первого кадра: от них зависит тема экрана
@@ -102,10 +112,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Если пользователь включил голос уже после старта процесса —
-            // догреваем TTS на лету.
-            LaunchedEffect(settings.voiceEnabled) {
-                if (settings.voiceEnabled) {
+            // Голосовой движок греем только когда анимация запуска уже ушла с
+            // экрана и не на главном потоке. Конструктор TextToSpeech делает
+            // bindService и IPC, а готовность (`language`, `audioAttributes`)
+            // приходит колбэком на main — это кадры, которые нужны марке.
+            // К старту тренировки движок всё равно успевает подняться.
+            LaunchedEffect(settings.voiceEnabled, showLaunchAnimation) {
+                if (!settings.voiceEnabled || showLaunchAnimation) return@LaunchedEffect
+                withContext(Dispatchers.Default) {
                     SpeechEngine.warmUp(this@MainActivity)
                 }
             }
@@ -122,6 +136,17 @@ class MainActivity : ComponentActivity() {
                         !initial.onboardingCompleted -> Screen.Onboarding.route
                         else -> Screen.Main.route
                     }
+                }
+
+                // Признак «экран под пеленой отрисовал первый кадр». От него
+                // зависит старт таймлайна: волна не должна делить кадры с
+                // композицией карточки тренировки.
+                //
+                // Сигнал приходит только у главного экрана: за ним стоят Room и
+                // пейджер. Согласию и онбордингу ждать нечего — там флаг уже
+                // поднят, и волна стартует сразу.
+                val contentReady = remember {
+                    mutableStateOf(startDestination != Screen.Main.route)
                 }
 
                 Surface(
@@ -211,6 +236,12 @@ class MainActivity : ComponentActivity() {
                             composable(Screen.Main.route) {
                                 MainScreen(
                                     tutorial = tutorial,
+                                    // Пока запуск на экране, обучение не стартует:
+                                    // его задержка в 600 мс приходилась ровно на
+                                    // посадку марки и монтировала поверх неё
+                                    // полноэкранный подсвечивающий слой.
+                                    launchInProgress = showLaunchAnimation,
+                                    onContentReady = { contentReady.value = true },
                                     onStartClick = { templateId, templateName ->
                                         navController.navigate(
                                             "${Screen.Execution.route}/$templateId/${Uri.encode(templateName)}"
@@ -312,7 +343,9 @@ class MainActivity : ComponentActivity() {
                         if (showLaunchAnimation) {
                             LaunchAnimationScreen(
                                 target = launchLogoTarget(startDestination),
+                                contentReady = contentReady,
                                 onFinished = {
+                                    launchFrameMonitor?.finishAndLog("launch")
                                     launchAnimationShown = true
                                     showLaunchAnimation = false
                                 }
@@ -335,6 +368,15 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_LAUNCH_ANIMATION_SHOWN, launchAnimationShown)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        // Если активность закрыли посреди запуска, сводка кадров всё равно
+        // должна попасть в logcat: иначе замер терялся бы ровно в тех прогонах,
+        // где пользователь быстро ушёл с экрана.
+        launchFrameMonitor?.finishAndLog("destroyed")
+        launchFrameMonitor = null
+        super.onDestroy()
     }
 
     /**

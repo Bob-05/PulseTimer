@@ -1,5 +1,8 @@
 package com.pulsetimer.ui.screen
 
+import android.os.SystemClock
+import android.os.Trace
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -11,33 +14,48 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.pulsetimer.R
 import com.pulsetimer.ui.component.LogoHeight
 import com.pulsetimer.ui.component.LogoSlot
 import com.pulsetimer.ui.component.LogoWidth
-import com.pulsetimer.ui.component.PulseTimerLogo
 import com.pulsetimer.ui.theme.pulseColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 /**
  * Марка на входе крупнее шапочной: 220 против 158 по макету. Высота повторяет
@@ -63,15 +81,47 @@ private const val LAUNCH_TOTAL_MILLIS =
     LANDING_START_MILLIS + LANDING_MILLIS + VEIL_MILLIS
 
 /**
+ * Сколько ждём готовности экрана под пеленой.
+ *
+ * Композиция карточки тренировки идёт сразу, вместе с первым кадром, и отнимает
+ * кадры у волны. Как только контент отрисован, таймлайн стартует без чужой
+ * работы. Ограничение обязательно: если данные не пришли, запуск не должен
+ * залипнуть на пустом фоне — через [READY_WAIT_MILLIS] волна начинается всё равно.
+ */
+private const val READY_WAIT_MILLIS = 200L
+
+/**
+ * Во сколько раз растр марки больше её размера на экране.
+ *
+ * Марка — единственный элемент, который постоянно масштабируется. Вектор в
+ * каждом кадре перерисовывается путями (слово — девять глифов), поэтому один
+ * раз растеризуем его с запасом: при посадке 220→158 dp уменьшение идёт из
+ * двойного разрешения, и сглаживание не отличается от настоящего вектора.
+ */
+private const val MARK_RASTER_SCALE = 2
+
+private const val LOG_TAG = "LaunchTimeline"
+
+/** Куки асинхронных секций atrace: по одной на фазу. */
+private const val TRACE_WAVE = 1
+private const val TRACE_WORDMARK = 2
+private const val TRACE_LANDING = 3
+private const val TRACE_VEIL = 4
+
+/**
  * Анимация запуска: волна рисуется, проявляется слово, марка садится на место
  * логотипа в шапке, и только после посадки пелена открывает готовый экран.
  *
  * @param target куда сесть марке; `null` — на экране назначения логотипа в
  * шапке нет (онбординг), тогда марка просто гаснет.
+ * @param contentReady экран под пеленой отрисовал свой первый кадр. Пока флаг
+ * не поднят, таймлайн стоит: иначе волна и посадка делят кадры с композицией
+ * карточки тренировки.
  */
 @Composable
 fun LaunchAnimationScreen(
     target: LogoSlot?,
+    contentReady: State<Boolean>,
     onFinished: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
@@ -102,48 +152,75 @@ fun LaunchAnimationScreen(
         )
     }
 
+    // Растр марки снимается один раз: вектор в каждом кадре перерисовывает
+    // пути слова и волны, а масштаб посадки меняется на каждом кадре.
+    val density = LocalDensity.current
+    val markBitmap = rememberLaunchMarkBitmap(density)
+
     LaunchedEffect(Unit) {
-        // Первый кадр отдан композиции экрана под пеленой. Если начать таймлайн
-        // в нём же, первые кадры волны теряются на общей работе старта.
+        val startedAt = SystemClock.uptimeMillis()
+        // Первый кадр отдан композиции экрана под пеленой, и пока она не
+        // отрисована, таймлайн стоит. Ждём не дольше READY_WAIT_MILLIS:
+        // пустой фон перед волной не должен читаться как зависание.
+        withTimeoutOrNull(READY_WAIT_MILLIS) {
+            withFrameNanos { }
+            snapshotFlow { contentReady.value }.first { it }
+        }
+        launchLog(startedAt, "timeline start")
         withFrameNanos { }
         coroutineScope {
             launch {
-                waveProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(WAVE_MILLIS, easing = FastOutSlowInEasing)
-                )
+                tracedAsync("PulseLaunch/wave", TRACE_WAVE) {
+                    waveProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(WAVE_MILLIS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launchLog(startedAt, "wave done")
             }
             launch {
                 // Слово приходит вместе с ассетом. Геометрия волны в ассете и в
                 // Canvas одна и та же, поэтому подмена не читается как скачок.
                 delay(WORDMARK_START_MILLIS)
-                markAlpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(WORDMARK_MILLIS, easing = FastOutSlowInEasing)
-                )
+                launchLog(startedAt, "wordmark start")
+                tracedAsync("PulseLaunch/wordmark", TRACE_WORDMARK) {
+                    markAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(WORDMARK_MILLIS, easing = FastOutSlowInEasing)
+                    )
+                }
+                launchLog(startedAt, "wordmark done")
             }
             launch {
                 delay(LANDING_START_MILLIS)
+                launchLog(startedAt, "landing start")
                 // Сначала посадка, и только потом открывается экран: иначе в
                 // кадре оказываются два логотипа — летящий и уже стоящий в шапке.
-                if (latestTarget != null) {
-                    landing.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(LANDING_MILLIS, easing = FastOutSlowInEasing)
-                    )
-                } else {
-                    // Садиться некуда (онбординг): марка просто гаснет.
-                    markOut.animateTo(
+                tracedAsync("PulseLaunch/landing", TRACE_LANDING) {
+                    if (latestTarget != null) {
+                        landing.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(LANDING_MILLIS, easing = FastOutSlowInEasing)
+                        )
+                    } else {
+                        // Садиться некуда (онбординг): марка просто гаснет.
+                        markOut.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(LANDING_MILLIS, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+                launchLog(startedAt, "landing done")
+                tracedAsync("PulseLaunch/veil", TRACE_VEIL) {
+                    veil.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(LANDING_MILLIS, easing = FastOutSlowInEasing)
+                        animationSpec = tween(VEIL_MILLIS, easing = FastOutSlowInEasing)
                     )
                 }
-                veil.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(VEIL_MILLIS, easing = FastOutSlowInEasing)
-                )
+                launchLog(startedAt, "veil done")
             }
             delay(LAUNCH_TOTAL_MILLIS)
+            launchLog(startedAt, "finished")
             currentOnFinished()
         }
     }
@@ -160,7 +237,6 @@ fun LaunchAnimationScreen(
                 }
             }
     ) {
-        val density = LocalDensity.current
         val screenWidth = constraints.maxWidth.toFloat()
         val screenHeight = constraints.maxHeight.toFloat()
         val markWidthPx = with(density) { LaunchMarkWidth.toPx() }
@@ -205,10 +281,14 @@ fun LaunchAnimationScreen(
                     // доехать до центра места в шапке.
                     translationX = (endCenterX - screenWidth / 2f) * progress
                     translationY = (endCenterY - screenHeight / 2f) * progress
-                    alpha = markOut.value
                 }
         ) {
+            // Волна и марка — один слой: прозрачность марки живёт в paint'е
+            // drawImage, а не в отдельном слое с alpha. Слоёв больше нет:
+            // растр вместо vector-painter не перерисовывает пути слова на
+            // каждом кадре посадки.
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val markVisibility = markAlpha.value * markOut.value
                 if (waveProgress.value > 0f) {
                     // Волна остаётся непрозрачной: ассет рисуется поверх неё
                     // один в один, поэтому его проявление не даёт провала
@@ -221,12 +301,18 @@ fun LaunchAnimationScreen(
                         progress = waveProgress.value
                     )
                 }
+                if (markVisibility > 0f) {
+                    drawImage(
+                        image = markBitmap,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(markBitmap.width, markBitmap.height),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                        alpha = markVisibility,
+                        filterQuality = FilterQuality.High
+                    )
+                }
             }
-            PulseTimerLogo(
-                modifier = Modifier.graphicsLayer { alpha = markAlpha.value },
-                width = LaunchMarkWidth,
-                height = LaunchMarkHeight
-            )
         }
     }
 }
@@ -284,5 +370,58 @@ private fun DrawScope.drawPulseWave(
             brush = brush,
             style = Stroke(width = 5f, cap = StrokeCap.Round)
         )
+    }
+}
+
+/**
+ * Растр марки: ассет отрисовывается в bitmap один раз за композицию.
+ *
+ * `painterResource` на vector xml даёт `VectorPainter`: каждый кадр он заново
+ * строит пути слова и градиент. Марка на входе ещё и масштабируется 220→158,
+ * то есть перерисовывается на каждом кадре посадки. Растр снимает эту работу с
+ * главного потока и избавляет от отдельного слоя под alpha.
+ */
+@Composable
+private fun rememberLaunchMarkBitmap(density: Density): ImageBitmap {
+    val painter = painterResource(R.drawable.pulsetimer_logo)
+    return remember(painter, density) {
+        val width = (with(density) { LaunchMarkWidth.toPx() } * MARK_RASTER_SCALE).roundToInt()
+        val height = (with(density) { LaunchMarkHeight.toPx() } * MARK_RASTER_SCALE).roundToInt()
+        val bitmap = ImageBitmap(width, height)
+        CanvasDrawScope().draw(
+            density = density,
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = Canvas(bitmap),
+            size = Size(width.toFloat(), height.toFloat())
+        ) {
+            with(painter) { draw(size) }
+        }
+        bitmap
+    }
+}
+
+/**
+ * Фаза длится сотни миллисекунд, поэтому в трейсе она живёт асинхронной
+ * секцией: обычный `beginSection` выглядел бы как занятый главный поток, хотя
+ * тот в это время только выдаёт кадры.
+ */
+private suspend fun tracedAsync(name: String, cookie: Int, block: suspend () -> Unit) {
+    Trace.beginAsyncSection(name, cookie)
+    try {
+        block()
+    } finally {
+        Trace.endAsyncSection(name, cookie)
+    }
+}
+
+/**
+ * Метка таймлайна для logcat.
+ *
+ * Порог `isLoggable` по умолчанию выключен, поэтому в обычном запуске метки
+ * ничего не стоят: включить — `adb shell setprop log.tag.LaunchTimeline DEBUG`.
+ */
+private fun launchLog(startedAt: Long, message: String) {
+    if (Log.isLoggable(LOG_TAG, Log.DEBUG)) {
+        Log.d(LOG_TAG, "+${SystemClock.uptimeMillis() - startedAt}ms $message")
     }
 }
