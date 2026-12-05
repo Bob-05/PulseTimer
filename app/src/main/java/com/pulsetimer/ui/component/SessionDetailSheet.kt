@@ -51,7 +51,13 @@ fun SessionDetailSheet(
     log: SessionLogEntity,
     viewModel: TimerViewModel,
     onRepeat: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /**
+     * Можно ли повторить тренировку: шаблон с `log.templateId` должен
+     * существовать. У импортированной истории шаблона может не быть — тогда
+     * кнопка скрыта, иначе таймер стартовал бы без интервалов.
+     */
+    canRepeat: Boolean = true
 ) {
     val colors = MaterialTheme.pulseColors
     val intervalLogsFlow = remember(log.id) { viewModel.sessionIntervalLogs(log.id) }
@@ -68,15 +74,21 @@ fun SessionDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (canRepeat) {
+                    Arrangement.SpaceBetween
+                } else {
+                    Arrangement.End
+                },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PulseTextButton(text = "Закрыть", onClick = onDismiss)
-                PulsePrimaryButton(
-                    text = "Повторить тренировку",
-                    onClick = onRepeat,
-                    height = 52.dp
-                )
+                if (canRepeat) {
+                    PulsePrimaryButton(
+                        text = "Повторить тренировку",
+                        onClick = onRepeat,
+                        height = 52.dp
+                    )
+                }
             }
         }
     ) {

@@ -33,6 +33,15 @@ interface TimerDao {
     @Query("SELECT * FROM templates ORDER BY sortOrder DESC, id ASC")
     fun getAllTemplates(): Flow<List<TemplateEntity>>
 
+    /**
+     * Разовый снимок тренировок для экспорта.
+     *
+     * Внутри транзакции (`@Transaction`/`withTransaction`) Flow-запрос выполнять
+     * нельзя, поэтому у экспорта есть отдельный suspend-вариант.
+     */
+    @Query("SELECT * FROM templates ORDER BY sortOrder DESC, id ASC")
+    suspend fun getAllTemplatesOnce(): List<TemplateEntity>
+
     /** Следующее значение порядка для новой тренировки: `max + 1`. */
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM templates")
     suspend fun nextSortOrder(): Int
@@ -161,6 +170,15 @@ interface TimerDao {
     @Query("SELECT * FROM intervals WHERE templateId = :templateId ORDER BY orderIndex ASC, id ASC")
     fun getIntervalsByTemplateId(templateId: Long): Flow<List<IntervalEntity>>
 
+    /**
+     * Все интервалы всех тренировок — для экспорта.
+     *
+     * Сортировка по `templateId` и `orderIndex` сохраняет порядок прохождения,
+     * а группировку по тренировке делает вызывающий код.
+     */
+    @Query("SELECT * FROM intervals ORDER BY templateId ASC, orderIndex ASC, id ASC")
+    suspend fun getAllIntervalsOnce(): List<IntervalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSessionLog(log: SessionLogEntity): Long
 
@@ -206,6 +224,10 @@ interface TimerDao {
     @Query("SELECT * FROM session_logs ORDER BY startedAt DESC")
     fun getAllSessionLogs(): Flow<List<SessionLogEntity>>
 
+    /** Разовый снимок истории для экспорта. */
+    @Query("SELECT * FROM session_logs ORDER BY startedAt DESC")
+    suspend fun getAllSessionLogsOnce(): List<SessionLogEntity>
+
     @Query("DELETE FROM session_logs WHERE id = :logId")
     suspend fun deleteSessionLogById(logId: Long)
 
@@ -239,6 +261,10 @@ interface TimerDao {
 
     @Query("SELECT * FROM session_interval_logs ORDER BY sessionLogId DESC, orderIndex ASC")
     fun getAllSessionIntervalLogs(): Flow<List<SessionIntervalLogEntity>>
+
+    /** Все построчные логи всех сессий — разовый снимок для экспорта. */
+    @Query("SELECT * FROM session_interval_logs ORDER BY sessionLogId ASC, orderIndex ASC, id ASC")
+    suspend fun getAllSessionIntervalLogsOnce(): List<SessionIntervalLogEntity>
 }
 
 /**

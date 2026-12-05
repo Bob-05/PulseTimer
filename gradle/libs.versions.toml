@@ -30,6 +30,10 @@ baselineProfile = "1.5.0"
 benchmarkMacro = "1.5.0"
 profileinstaller = "1.4.1"
 uiautomator = "2.3.0"
+# JVM-тесты не видят org.json из android.jar (там заглушки), поэтому в тестовую
+# конфигурацию подключается эталонная реализация. В приложении остаётся
+# платформенный org.json — новых runtime-зависимостей нет.
+orgJson = "20240303"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -57,6 +61,7 @@ androidx-test-runner = { group = "androidx.test", name = "runner", version.ref =
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
 androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -82,6 +82,7 @@ fun HistoryScreen(
 ) {
     val colors = MaterialTheme.pulseColors
     val logs by viewModel.sessionLogs.collectAsStateWithLifecycle()
+    val templates by viewModel.templates.collectAsStateWithLifecycle()
 
     var filter by remember { mutableStateOf(HistoryFilter.ALL) }
     var pendingClear by remember { mutableStateOf(false) }
@@ -182,6 +183,7 @@ fun HistoryScreen(
             SessionDetailSheet(
                 log = log,
                 viewModel = viewModel,
+                canRepeat = templates.any { it.id == log.templateId },
                 onRepeat = {
                     openLogId = null
                     onRepeatWorkout(log)

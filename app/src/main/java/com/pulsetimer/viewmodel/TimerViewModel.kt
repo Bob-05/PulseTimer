@@ -2,8 +2,16 @@ package com.pulsetimer.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pulsetimer.data.backup.BackupFormatException
+import com.pulsetimer.data.backup.BackupJsonCodec
+import com.pulsetimer.data.backup.BackupManager
+import com.pulsetimer.data.backup.DecodedBackup
+import com.pulsetimer.data.backup.historyImportMessage
+import com.pulsetimer.data.backup.pluralRu
+import com.pulsetimer.data.backup.workoutImportMessage
 import com.pulsetimer.data.database.AppDatabase
 import com.pulsetimer.data.dao.TimerDao
 import com.pulsetimer.data.dao.moveInterval
@@ -12,6 +20,8 @@ import com.pulsetimer.data.entity.SessionIntervalLogEntity
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.service.TimerService
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +38,9 @@ import kotlinx.coroutines.launch
 
 class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val dao = AppDatabase.getDatabase(application).timerDao()
+    private val database = AppDatabase.getDatabase(application)
+    private val dao: TimerDao = database.timerDao()
+    private val backupManager = BackupManager(application, database)
 
     val templates: StateFlow<List<TemplateEntity>> = dao.getAllTemplates()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -305,6 +317,171 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSessionHistory() {
         viewModelScope.launch { dao.clearAllSessionLogs() }
+    }
+
+    // --- Резервное копирование тренировок и истории ---
+
+    private val _backupState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
+    val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
+
+    /** Экспорт тренировок в файл, выбранный через `CreateDocument`. */
+    fun exportWorkouts(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Экспорт тренировок…")
+            try {
+                val backup = backupManager.buildWorkoutsBackup()
+                if (backup.templates.isEmpty()) {
+                    _backupState.value = BackupUiState.Message("Нечего экспортировать: тренировок нет")
+                    return@launch
+                }
+                backupManager.writeText(uri, BackupJsonCodec.encodeWorkouts(backup))
+                val count = backup.templates.size
+                _backupState.value = BackupUiState.Message(
+                    "Экспортировано: $count " +
+                        pluralRu(count, "тренировка", "тренировки", "тренировок")
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "экспортировать тренировки")
+                )
+            }
+        }
+    }
+
+    /** Экспорт истории в файл, выбранный через `CreateDocument`. */
+    fun exportHistory(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Экспорт истории…")
+            try {
+                val backup = backupManager.buildHistoryBackup()
+                if (backup.sessions.isEmpty()) {
+                    _backupState.value = BackupUiState.Message("Нечего экспортировать: история пуста")
+                    return@launch
+                }
+                backupManager.writeText(uri, BackupJsonCodec.encodeHistory(backup))
+                val count = backup.sessions.size
+                _backupState.value = BackupUiState.Message(
+                    "Экспортировано: $count " +
+                        pluralRu(count, "запись", "записи", "записей") + " истории"
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "экспортировать историю")
+                )
+            }
+        }
+    }
+
+    /** Читает файл тренировок и показывает предпросмотр импорта. */
+    fun prepareWorkoutsImport(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Чтение файла…")
+            try {
+                when (val decoded = BackupJsonCodec.decode(backupManager.readText(uri))) {
+                    is DecodedBackup.Workouts -> {
+                        _backupState.value = if (decoded.backup.templates.isEmpty()) {
+                            BackupUiState.Message("В файле нет тренировок")
+                        } else {
+                            BackupUiState.WorkoutsPreview(decoded.backup)
+                        }
+                    }
+
+                    is DecodedBackup.History -> {
+                        _backupState.value = BackupUiState.Message(
+                            "Это файл истории. Выберите «Импорт истории»"
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "прочитать файл")
+                )
+            }
+        }
+    }
+
+    /** Читает файл истории и показывает предпросмотр импорта. */
+    fun prepareHistoryImport(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Чтение файла…")
+            try {
+                when (val decoded = BackupJsonCodec.decode(backupManager.readText(uri))) {
+                    is DecodedBackup.History -> {
+                        _backupState.value = if (decoded.backup.sessions.isEmpty()) {
+                            BackupUiState.Message("В файле нет записей истории")
+                        } else {
+                            BackupUiState.HistoryPreview(decoded.backup)
+                        }
+                    }
+
+                    is DecodedBackup.Workouts -> {
+                        _backupState.value = BackupUiState.Message(
+                            "Это файл тренировок. Выберите «Импорт тренировок»"
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "прочитать файл")
+                )
+            }
+        }
+    }
+
+    /** Подтверждённый импорт тренировок из прочитанного файла. */
+    fun confirmWorkoutsImport() {
+        val preview = _backupState.value as? BackupUiState.WorkoutsPreview ?: return
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Импорт тренировок…")
+            try {
+                val report = backupManager.importWorkouts(preview.backup)
+                _backupState.value = BackupUiState.Message(workoutImportMessage(report))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "импортировать тренировки")
+                )
+            }
+        }
+    }
+
+    /** Подтверждённый импорт истории из прочитанного файла. */
+    fun confirmHistoryImport() {
+        val preview = _backupState.value as? BackupUiState.HistoryPreview ?: return
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Running("Импорт истории…")
+            try {
+                val report = backupManager.importHistory(preview.backup)
+                _backupState.value = BackupUiState.Message(historyImportMessage(report))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _backupState.value = BackupUiState.Message(
+                    backupErrorMessage(error, "импортировать историю")
+                )
+            }
+        }
+    }
+
+    /** Сброс состояния после показа сообщения или закрытия предпросмотра. */
+    fun dismissBackupState() {
+        _backupState.value = BackupUiState.Idle
+    }
+
+    private fun backupErrorMessage(error: Throwable, action: String): String = when (error) {
+        is BackupFormatException -> error.message ?: "Файл повреждён"
+        is SecurityException -> "Нет доступа к выбранному файлу"
+        is IOException -> "Не удалось $action: файл недоступен"
+        else -> "Не удалось $action"
     }
 
     fun startTimer(templateId: Long, templateName: String) {

@@ -38,6 +38,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
+import com.pulsetimer.ui.component.PulseDialog
 import com.pulsetimer.ui.component.PulseMediaRow
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.PulseRow
@@ -79,8 +81,11 @@ import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.util.releasePersistedUri
+import com.pulsetimer.viewmodel.BackupUiState
 import com.pulsetimer.viewmodel.TimerViewModel
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 /**
  * Состояние выбранного, но ещё не подтверждённого сигнала.
@@ -112,6 +117,25 @@ private const val ITEM_THEME_TILES = 2
 private const val ITEM_SOUND = 3
 private const val ITEM_HISTORY = 6
 private const val ITEM_HELP = 7
+
+/**
+ * MIME-типы для выбора JSON-файла.
+ *
+ * `OpenDocument` фильтрует по MIME, а часть файловых менеджеров определяет
+ * `.json` как `text/plain` или `application/octet-stream` — без этих типов
+ * файл просто нельзя было бы выбрать.
+ */
+private val BACKUP_MIME_TYPES = arrayOf(
+    "application/json",
+    "text/plain",
+    "application/octet-stream"
+)
+
+/** Имя файла резервной копии: `pulsetimer-workouts-2026-12-05.json`. */
+private fun backupFileName(kind: String): String {
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    return "pulsetimer-$kind-$date.json"
+}
 
 /** Значение тона, при котором играет пользовательский файл. */
 private const val TONE_CUSTOM = "CUSTOM"
@@ -213,6 +237,30 @@ fun SettingsScreen(
 
     val viewModel: TimerViewModel = viewModel()
     val logs by viewModel.sessionLogs.collectAsStateWithLifecycle()
+    val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+
+    // Сообщение об экспорте/импорте — одноразовое: показали и сбросили.
+    LaunchedEffect(backupState) {
+        val message = backupState as? BackupUiState.Message ?: return@LaunchedEffect
+        Toast.makeText(context, message.text, Toast.LENGTH_LONG).show()
+        viewModel.dismissBackupState()
+    }
+
+    val workoutsExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) viewModel.exportWorkouts(uri) }
+
+    val workoutsImporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.prepareWorkoutsImport(uri) }
+
+    val historyExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) viewModel.exportHistory(uri) }
+
+    val historyImporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.prepareHistoryImport(uri) }
 
     /**
      * Освобождает URI, выбранные в черновике, если они отличаются от исходных.
@@ -873,6 +921,51 @@ fun SettingsScreen(
                     }
                 }
             }
+            item {
+                PulseSection(title = "Данные") {
+                    val busy = backupState is BackupUiState.Running
+
+                    BackupRow(
+                        title = "Экспорт тренировок",
+                        subtitle = "Файл JSON со всеми тренировками",
+                        actionLabel = "Экспорт",
+                        enabled = !busy,
+                        onClick = { workoutsExporter.launch(backupFileName("workouts")) }
+                    )
+                    SettingsDivider()
+                    BackupRow(
+                        title = "Импорт тренировок",
+                        subtitle = "Добавить тренировки из файла",
+                        actionLabel = "Импорт",
+                        enabled = !busy,
+                        onClick = { workoutsImporter.launch(BACKUP_MIME_TYPES) }
+                    )
+                    SettingsDivider()
+                    BackupRow(
+                        title = "Экспорт истории",
+                        subtitle = "Файл JSON со всеми записями",
+                        actionLabel = "Экспорт",
+                        enabled = !busy,
+                        onClick = { historyExporter.launch(backupFileName("history")) }
+                    )
+                    SettingsDivider()
+                    BackupRow(
+                        title = "Импорт истории",
+                        subtitle = "Добавить записи из файла",
+                        actionLabel = "Импорт",
+                        enabled = !busy,
+                        onClick = { historyImporter.launch(BACKUP_MIME_TYPES) }
+                    )
+
+                    (backupState as? BackupUiState.Running)?.let { state ->
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
         }
 
         SettingsFooter(onCancel = ::discard, onSave = ::save)
@@ -912,6 +1005,32 @@ fun SettingsScreen(
             onPreviewError = { message ->
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
+        )
+    }
+
+    // Предпросмотр импорта: пользователь видит объём данных до записи в базу.
+    (backupState as? BackupUiState.WorkoutsPreview)?.let { preview ->
+        val intervalCount = preview.backup.templates.sumOf { it.intervals.size }
+        val count = preview.backup.templates.size
+        PulseDialog(
+            title = "Импорт тренировок",
+            message = "В файле: $count тренировок, $intervalCount интервалов. " +
+                "Они добавятся к текущим, дубли будут пропущены. " +
+                "Мелодии и фоны не переносятся — их нужно выбрать заново.",
+            confirmLabel = "Импортировать",
+            onConfirm = viewModel::confirmWorkoutsImport,
+            onDismissRequest = viewModel::dismissBackupState
+        )
+    }
+
+    (backupState as? BackupUiState.HistoryPreview)?.let { preview ->
+        PulseDialog(
+            title = "Импорт истории",
+            message = "В файле: ${preview.backup.sessions.size} записей истории. " +
+                "Они добавятся к текущим, дубли будут пропущены.",
+            confirmLabel = "Импортировать",
+            onConfirm = viewModel::confirmHistoryImport,
+            onDismissRequest = viewModel::dismissBackupState
         )
     }
 }
@@ -972,6 +1091,33 @@ private fun SettingsDivider() {
             .fillMaxWidth()
             .height(1.dp)
             .background(MaterialTheme.pulseColors.border)
+    )
+}
+
+/**
+ * Строка раздела «Данные».
+ *
+ * Пока идёт файловая операция, строка не реагирует на тап и не показывает
+ * действие: повторный запуск пикера посреди импорта не нужен.
+ */
+@Composable
+private fun BackupRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val trailing: (@Composable () -> Unit)? = if (enabled) {
+        { SettingsAction(text = actionLabel, onClick = onClick) }
+    } else {
+        null
+    }
+    PulseRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = if (enabled) onClick else null,
+        trailing = trailing
     )
 }
 
