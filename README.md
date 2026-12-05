@@ -107,7 +107,7 @@ keyPassword=...
 ```
 app/src/main/java/com/pulsetimer/
 ├── MainActivity.kt                    # Хост навигации, запрос POST_NOTIFICATIONS,
-│                                      # анимация запуска, прогрев TTS после неё
+│                                      # анимация запуска, прогрев базы и TTS
 ├── data/
 │   ├── AppSettings.kt                 # Хранилище настроек (SharedPreferences)
 │   ├── dao/TimerDao.kt                # Room DAO (вставка копии интервала — транзакцией)
@@ -139,7 +139,7 @@ app/src/main/java/com/pulsetimer/
 │   ├── navigation/Screen.kt
 │   ├── screen/                        # LegalConsent, LegalDocument, LaunchAnimation,
 │   │                                  # Onboarding, Main, Execution, History, Settings
-│   ├── theme/                         # Theme.kt, Type.kt, WorkoutIcons.kt
+│   ├── theme/                         # Theme.kt, Type.kt, WorkoutIcons.kt, AppIcons.kt
 │   ├── tutorial/                      # Coach marks: Controller, Steps, Targets, Overlay
 │   └── util/                          # DurationFormat.kt, IntervalText.kt, SessionText.kt
 ├── util/
@@ -171,6 +171,15 @@ app/src/main/res/
 ```
 
 Макеты и исходные пути значков лежат в `design/`: `icon-paths.md`, `icon-paths-abs.txt` и исторические HTML-макеты `mockups/`.
+
+```
+baselineprofile/src/main/java/com/pulsetimer/baselineprofile/
+├── StartupProfile.kt                  # Профиль холодного старта
+└── JourneysProfile.kt                 # Профиль горячих сценариев: пейджер, экран отсчёта
+
+scripts/
+└── measure-launch.ps1                 # TTID и кадры запуска на устройстве (gfxinfo)
+```
 
 ## Разрешения
 
@@ -447,20 +456,61 @@ LegalConsent (первый запуск, обязательный)
 
 **Baseline profile:** модуль `:baselineprofile` (`com.android.test`) записывает
 профиль двух видов: холодный старт (`StartupProfile`) и горячие сценарии —
-свайп пейджера, лист «Интервалы», экран отсчёта с паузой и переходом между
-интервалами (`JourneysProfile`). `androidx.profileinstaller` доставляет профиль
-на устройство. Генерация требует подключённого устройства или эмулятора:
+свайп пейджера и экран отсчёта с паузой и переходом между интервалами
+(`JourneysProfile`). `androidx.profileinstaller` доставляет профиль на устройство.
+Лист «Интервалы» сценарий тоже пытается открыть, но в текущем профиле его
+методов нет: клик «Изменить» не срабатывает (мешает слой обучения) — это
+известный пробел, а не ошибка сборки.
+
+Сгенерированный профиль **лежит в репозитории** —
+`app/src/release/generated/baselineProfiles/baseline-prof.txt` (≈20 000 строк;
+`MainScreen` 169, `ExecutionScreen` 78, `TimerService` 161). AGP подмешивает его
+в release-сборку, поэтому профиль попадает в APK и на чистой машине.
+Перегенерировать нужно **на релиз** (после заметных правок кода), а не под
+каждое устройство: в профиле dex-дескрипторы классов и методов, а ART на
+телефоне компилирует их под свой процессор.
 
 ```powershell
 .\gradlew.bat :app:generateBaselineProfile
 ```
 
-**Диагностика запуска:** в debuggable-сборке сводка кадров печатается в logcat
-(`adb logcat -s LaunchFrames`), метки фаз — `adb shell setprop log.tag.LaunchTimeline DEBUG`.
-`scripts/measure-launch.ps1` снимает `gfxinfo framestats` до и после полной
-AOT-компиляции и печатает системный масштаб анимаций — при
-`animator_duration_scale != 1` Compose ускоряет все `tween`, и «рывки» видны
-даже на быстром коде.
+Генерация требует устройства или эмулятора **с разрешённой инъекцией ввода** —
+UiAutomator нажимает кнопки и свайпает. На MIUI для этого нужен отдельный
+тумблер «Отладка по USB (Настройки безопасности)»: одного «Установка через USB»
+недостаточно, тесты падают с `SecurityException: INJECT_EVENTS`. Эмулятор
+запускается headless **с аппаратным GPU** — на software-рендере
+(`-gpu swiftshader_indirect`) `am start -W` не отдаёт тайминги и benchmark
+падает с «Target package is not running»:
+
+```powershell
+emulator -avd Medium_Phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu host
+```
+
+**Замеры производительности:** `scripts/measure-launch.ps1` запускает приложение
+полным именем активности (`applicationId` ≠ namespace, краткая форма
+`.MainActivity` не находится), печатает `Status/LaunchState/TotalTime/WaitTime` и
+снимает `gfxinfo` до и после полной AOT-компиляции. Скрипт также печатает
+системный масштаб анимаций — при `animator_duration_scale != 1` Compose ускоряет
+все `tween`, и «рывки» видны даже на быстром коде.
+
+Ориентир на реальном устройстве (release-подобная сборка, 60 Гц): TTID
+**411–460 мс**, 50-й перцентиль кадра **19 мс**, janky **3.7–22 %** из ~54 кадров
+окна запуска. Цифры зависят от устройства и нагрева — это ориентир, а не норма.
+
+В debuggable-сборке сводка кадров печатается в logcat (`adb logcat -s LaunchFrames`),
+метки фаз — `adb shell setprop log.tag.LaunchTimeline DEBUG`.
+
+**Правила для UI-кода (проверены замерами):**
+
+- состояние читается как можно ниже: `pagerState.currentPage` — внутри
+  `PagerDots`, а не в корне экрана, иначе свайп пересобирает весь экран;
+- коллекции, которые читает только корутина (карты целей обучения), создаются в
+  `remember`: `TutorialScreenTargets` регистрирует их через `SideEffect`, то есть
+  после каждой рекомпозиции;
+- смещения и альфы анимаций читаются в `graphicsLayer { }` / `drawBehind { }`, а
+  не передаются параметрами — иначе рекомпозиция на каждый кадр;
+- `Path`, `CornerRadius`, `Brush` переиспользуются между кадрами;
+- в горячем пути нет `String.format` — таймер собирается вручную.
 
 **Подпись релиза:** параметры читаются из `keystore.properties` в корне проекта (см. раздел [Сборка](#сборка)); файл и сам ключ не коммитятся.
 
