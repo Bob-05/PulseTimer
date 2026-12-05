@@ -69,11 +69,18 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-            // R8 отключён. Правила proguard намеренно не подключены,
-            // чтобы не создавать иллюзию работающей обфускации.
-            // При включении R8 — вернуть proguardFiles(...) и добавить
-            // -keep правила для Room (см. proguard-rules.pro).
-            isMinifyEnabled = false
+            // R8 включён. Раньше он был отключён, и в APK попадал весь dex
+            // зависимостей целиком — без шринка и без удаления мёртвого кода.
+            // Правила проекта — в proguard-rules.pro; Room, Compose, coroutines
+            // и profileinstaller приносят свои consumer-правила сами.
+            isMinifyEnabled = true
+            // Убирает неиспользуемые ресурсы (иконки, строки, layout),
+            // на которые больше нет ссылок после шринка кода.
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
         // Вариант для генерации baseline profile: тот же код, что release, но с
         // отладочной подписью. Без подписи `:app:generateBaselineProfile` не
@@ -128,7 +135,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     debugImplementation(libs.androidx.compose.ui.tooling)

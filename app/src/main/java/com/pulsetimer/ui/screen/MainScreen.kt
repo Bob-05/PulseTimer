@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -226,8 +227,6 @@ private fun MainScreenContent(
     var pendingDelete by remember { mutableStateOf<TemplateEntity?>(null) }
     var pendingStop by remember { mutableStateOf(false) }
 
-    val currentTemplate = templates.getOrNull(pagerState.currentPage)
-
     val hasActiveWorkout =
         (timerState.isRunning || timerState.isPaused) &&
             !timerState.isFinished &&
@@ -285,24 +284,37 @@ private fun MainScreenContent(
             }
         )
     }
-    TutorialScreenTargets(
-        registry = tutorialTargets,
-        plans = mapOf(
+    // Карты целей обучения неизменны по смыслу: их читает только корутина
+    // обучения, а лямбды внутри работают с `remember`-состояниями экрана
+    // (`templates`, `intervalsTemplate`) и читают их уже в момент вызова.
+    // Без remember карты пересоздавались на каждой рекомпозиции, а
+    // `TutorialScreenTargets` перерегистрировал их через `SideEffect`.
+    val tutorialPlans = remember(firstCardPlan) {
+        mapOf(
             TutorialTargets.CARD to firstCardPlan,
             TutorialTargets.CARD_ACTIONS to firstCardPlan,
             TutorialTargets.CARD_EDIT to firstCardPlan,
             TutorialTargets.CARD_WORKOUT_SETTINGS to firstCardPlan,
             TutorialTargets.START to firstCardPlan
-        ),
-        actions = mapOf(
-            TutorialTargets.SETTINGS_ICON to onSettingsClick,
-            TutorialTargets.CARD_EDIT to {
-                templates.firstOrNull()?.let { template -> intervalsTemplate = template }
-            },
-            TutorialTargets.START to {
-                currentTemplate?.let(startTemplate)
-            }
         )
+    }
+    TutorialScreenTargets(
+        registry = tutorialTargets,
+        plans = tutorialPlans,
+        actions = remember(viewModel) {
+            mapOf(
+                TutorialTargets.SETTINGS_ICON to onSettingsClick,
+                TutorialTargets.CARD_EDIT to {
+                    templates.firstOrNull()?.let { template -> intervalsTemplate = template }
+                },
+                // Страница пейджера читается в момент действия, а не в
+                // композиции: иначе смена `currentPage` во время свайпа
+                // рекомпозировала бы весь экран.
+                TutorialTargets.START to {
+                    templates.getOrNull(pagerState.currentPage)?.let(startTemplate)
+                }
+            )
+        }
     )
 
     LaunchedEffect(templates.size) {
@@ -529,7 +541,7 @@ private fun MainScreenContent(
 
                     PagerDots(
                         count = templates.size,
-                        currentPage = pagerState.currentPage,
+                        pagerState = pagerState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 40.dp)
@@ -1048,15 +1060,22 @@ private fun IntervalRow(
     }
 }
 
-/** Точки пейджера под карточкой: активная — акцент, остальные — цвет границы. */
+/**
+ * Точки пейджера под карточкой: активная — акцент, остальные — цвет границы.
+ *
+ * Состояние пейджера принимается целиком, а `currentPage` читается внутри этой
+ * функции: при чтении в вызывающем экране смена страницы во время свайпа
+ * рекомпозировала бы весь главный экран, включая карточки и ленту интервалов.
+ */
 @Composable
 private fun PagerDots(
     count: Int,
-    currentPage: Int,
+    pagerState: PagerState,
     modifier: Modifier = Modifier
 ) {
     if (count <= 1) return
     val colors = MaterialTheme.pulseColors
+    val currentPage = pagerState.currentPage
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

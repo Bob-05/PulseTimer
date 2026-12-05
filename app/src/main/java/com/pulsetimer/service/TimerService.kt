@@ -171,7 +171,13 @@ class TimerService : Service() {
         AppSettingsStore.initialize(this)
 
         if (AppSettingsStore.settings.value.voiceEnabled) {
-            SpeechEngine.warmUp(this)
+            // Конструктор TextToSpeech делает bindService и IPC. На главном
+            // потоке сервиса это отнимало кадры ровно у входной анимации фазы:
+            // в норме движок уже поднят приложением, но если голос включили
+            // позже, первый холодный подъём приходился на старт тренировки.
+            serviceScope.launch(Dispatchers.Default) {
+                SpeechEngine.warmUp(this@TimerService)
+            }
         }
         SpeechEngine.setUtteranceProgressListener(
             object : UtteranceProgressListener() {

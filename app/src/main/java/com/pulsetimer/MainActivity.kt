@@ -38,6 +38,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.database.AppDatabase
 import com.pulsetimer.debug.LaunchFrameMonitor
 import com.pulsetimer.debug.isDebuggableBuild
 import com.pulsetimer.speech.SpeechEngine
@@ -56,7 +57,9 @@ import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.viewmodel.TimerViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -82,6 +85,18 @@ class MainActivity : ComponentActivity() {
         ) ?: false
         enableEdgeToEdge()
         AppSettingsStore.initialize(this)
+        // Прогрев базы до первого кадра. Первый запрос тренировок запускается из
+        // композиции главного экрана, а открытие файла SQLite (проверка схемы и
+        // миграции) приходилось ровно на окно анимации запуска: пелена ждала
+        // сигнал `contentReady`. Здесь база открывается на IO параллельно с
+        // построением первого кадра, а `getDatabase` — синглтон, поэтому
+        // ViewModel получит уже открытый инстанс. Ошибку глотаем: реальный
+        // показ данных всё равно идёт своим путём и обработает её сам.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                AppDatabase.getDatabase(applicationContext).timerDao().getAllTemplatesOnce()
+            }
+        }
         // Кадровый замер ставится до первого кадра: слушатель окна собирает
         // окно запуска целиком и печатает сводку в onFinished анимации.
         if (!launchAnimationShown && isDebuggableBuild()) {

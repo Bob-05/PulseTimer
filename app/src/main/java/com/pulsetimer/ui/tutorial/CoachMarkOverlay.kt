@@ -176,6 +176,12 @@ fun CoachMarkOverlay(
     )
     val holeToDraw = if (holeRect != null) animatedHole else null
 
+    // Путь затемнения и скругление «дырки» переиспользуются между кадрами:
+    // пульсация подсветки идёт постоянно, а новый `Path` на каждый кадр — это
+    // лишние аллокации нативного Skia-объекта в самом горячем месте обучения.
+    val scrimPath = remember { Path() }
+    val holeCorner = remember(cornerPx) { CornerRadius(cornerPx, cornerPx) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -193,20 +199,19 @@ fun CoachMarkOverlay(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val scrim = Path().apply {
-                addRect(Rect(0f, 0f, size.width, size.height))
-                holeToDraw?.let { hole ->
-                    addRoundRect(RoundRect(hole, CornerRadius(cornerPx, cornerPx)))
-                }
-                fillType = PathFillType.EvenOdd
+            scrimPath.rewind()
+            scrimPath.fillType = PathFillType.EvenOdd
+            scrimPath.addRect(Rect(0f, 0f, size.width, size.height))
+            holeToDraw?.let { hole ->
+                scrimPath.addRoundRect(RoundRect(hole, holeCorner))
             }
-            drawPath(scrim, Color.Black.copy(alpha = scrimAlpha * scrimReveal.value))
+            drawPath(scrimPath, Color.Black.copy(alpha = scrimAlpha * scrimReveal.value))
             holeToDraw?.let { hole ->
                 drawRoundRect(
                     color = accent.copy(alpha = pulseAlpha * reveal),
                     topLeft = hole.topLeft,
                     size = hole.size,
-                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    cornerRadius = holeCorner,
                     style = Stroke(width = strokePx)
                 )
             }

@@ -220,7 +220,11 @@ fun IntervalsSheet(
                             index = index,
                             count = intervals.size,
                             isDragged = draggedId == interval.id,
-                            dragOffsetY = dragOffsetY,
+                            // Смещение передаётся лямбдой, а не значением:
+                            // читается оно внутри `graphicsLayer`, поэтому
+                            // перетаскивание обновляет только слой строки, без
+                            // рекомпозиции на каждый кадр жеста.
+                            dragOffsetY = { dragOffsetY },
                             targets = targets,
                             onClick = { if (draggedId == null) onEditInterval(interval) },
                             onDuplicate = { onDuplicate(interval) },
@@ -242,12 +246,22 @@ fun IntervalsSheet(
                                     }
                                 }
                             },
-                            dragModifier = Modifier.pointerInput(intervals, interval.id) {
+                            // Ключ — только id строки: список приходит новым
+                            // объектом после каждой правки, и ключ по нему
+                            // перезапускал детектор жеста прямо посреди
+                            // перетаскивания. Актуальный список берём из
+                            // `latestIntervals` (rememberUpdatedState).
+                            dragModifier = Modifier.pointerInput(interval.id) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
                                         draggedId = interval.id
                                         dragOffsetY = 0f
-                                        dragTargetIndex = index
+                                        // Индекс берём из актуального списка, а
+                                        // не из композиции: после
+                                        // переупорядочивания скомпонованный
+                                        // `index` может быть уже устаревшим.
+                                        dragTargetIndex = latestIntervals
+                                            .indexOfFirst { it.id == interval.id }
                                         haptics.performHapticFeedback(
                                             HapticFeedbackType.LongPress
                                         )
@@ -258,13 +272,14 @@ fun IntervalsSheet(
                                         dragTargetIndex = resolveDragTargetIndex(
                                             listState = listState,
                                             draggedId = interval.id,
-                                            draggedIndex = index,
+                                            draggedIndex = latestIntervals
+                                                .indexOfFirst { it.id == interval.id },
                                             offsetY = dragOffsetY,
-                                            count = intervals.size
+                                            count = latestIntervals.size
                                         )
                                     },
                                     onDragEnd = {
-                                        val from = intervals.indexOfFirst { it.id == draggedId }
+                                        val from = latestIntervals.indexOfFirst { it.id == draggedId }
                                         val to = dragTargetIndex
                                         if (from >= 0 && to != null && to != from) {
                                             onMove(from, to)
@@ -354,7 +369,8 @@ private fun IntervalSheetRowHost(
     index: Int,
     count: Int,
     isDragged: Boolean,
-    dragOffsetY: Float,
+    /** Смещение строки под пальцем; читается в `graphicsLayer`, не в композиции. */
+    dragOffsetY: () -> Float,
     targets: TutorialTargetRegistry?,
     onClick: () -> Unit,
     onDuplicate: () -> Unit,
@@ -369,7 +385,7 @@ private fun IntervalSheetRowHost(
         canMoveDown = index < count - 1,
         modifier = Modifier
             .zIndex(if (isDragged) 1f else 0f)
-            .graphicsLayer { translationY = if (isDragged) dragOffsetY else 0f }
+            .graphicsLayer { translationY = if (isDragged) dragOffsetY() else 0f }
             .then(
                 if (index == 0 && targets != null) {
                     Modifier.tutorialTarget(targets, TutorialTargets.INTERVALS_ROW)

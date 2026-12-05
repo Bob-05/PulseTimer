@@ -151,7 +151,13 @@ class TutorialTargetRegistry {
     private val actionsByKey = mutableMapOf<String, () -> Unit>()
 
     fun update(key: String, bounds: Rect) {
-        boundsByKey[key] = bounds
+        // Сравнение перед записью: при свайпе пейджера и прокрутке списка
+        // `onGloballyPositioned` вызывается каждый кадр. Безусловная запись в
+        // `mutableStateMapOf` создавала бы новую версию снапшота на кадр, даже
+        // когда обучение не идёт и координаты никто не читает.
+        if (boundsByKey[key] != bounds) {
+            boundsByKey[key] = bounds
+        }
     }
 
     /**

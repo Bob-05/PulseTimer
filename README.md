@@ -430,13 +430,26 @@ LegalConsent (первый запуск, обязательный)
 
 **minSdk 28** (Android 9), **targetSdk 36**. `versionCode = 2`, `versionName = "1.1"`.
 
-**Ключевые зависимости:** Room, Compose BOM, Material 3, Navigation Compose, Lifecycle, Coroutines.
+**Ключевые зависимости:** Room, Compose (ui/foundation/animation), Material 3, Navigation Compose, Lifecycle, Coroutines.
 
-**R8:** отключён (`isMinifyEnabled = false`). При включении потребуются `-keep` правила для Room entities и DAO.
+**Иконки:** `material-icons-core` приходит транзитивно с Material 3 и покрывает
+`Add`, `Check`, `Close`, `MoreVert`, `PlayArrow`, `Settings`, `ArrowBack`,
+`KeyboardArrowLeft/Right`. Двух значков, которых в core нет (`Pause`,
+`Remove`), хватает собственных векторов в `ui/theme/AppIcons.kt` — поэтому
+`material-icons-extended` (34 МБ, ≈5 500 глифов) из зависимостей убран.
+
+**R8:** включён (`isMinifyEnabled = true`, `isShrinkResources = true`), правила
+проекта — в `app/proguard-rules.pro`; Room, Compose, coroutines и
+`profileinstaller` приносят consumer-правила сами. `mapping.txt` пишется в
+`app/build/outputs/mapping/release/` — без него стектрейсы release-сборки не
+разобрать. `benchmark`-вариант наследует настройки release (`initWith`), поэтому
+профиль, записанный на нём, совпадает с обфускацией релиза.
 
 **Baseline profile:** модуль `:baselineprofile` (`com.android.test`) записывает
-профиль холодного старта, `androidx.profileinstaller` доставляет его на
-устройство. Генерация требует подключённого устройства или эмулятора:
+профиль двух видов: холодный старт (`StartupProfile`) и горячие сценарии —
+свайп пейджера, лист «Интервалы», экран отсчёта с паузой и переходом между
+интервалами (`JourneysProfile`). `androidx.profileinstaller` доставляет профиль
+на устройство. Генерация требует подключённого устройства или эмулятора:
 
 ```powershell
 .\gradlew.bat :app:generateBaselineProfile

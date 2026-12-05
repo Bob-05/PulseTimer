@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pulsetimer.data.entity.IntervalEntity
+import com.pulsetimer.ui.theme.AppIcons
 import com.pulsetimer.ui.theme.INTERVAL_COLOR_BERRY
 import com.pulsetimer.ui.theme.INTERVAL_COLOR_GOLD
 import com.pulsetimer.ui.theme.INTERVAL_COLOR_MINT
@@ -420,7 +420,7 @@ private fun DurationStepper(
         verticalAlignment = Alignment.CenterVertically
     ) {
         StepperButton(
-            icon = Icons.Default.Remove,
+            icon = AppIcons.Remove,
             description = "Уменьшить на секунду",
             onClick = onDecrease
         )

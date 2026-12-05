@@ -56,7 +56,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +101,7 @@ import com.pulsetimer.ui.component.PulseKpiTile
 import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.theme.AppIcons
 import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
@@ -119,7 +119,6 @@ import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Composable
 fun ExecutionScreen(
@@ -187,11 +186,17 @@ fun ExecutionScreen(
      * могут сработать в одном кадре, а двойной `onFinish` увёл бы экран дважды.
      */
     var closingWorkout by remember(templateId) { mutableStateOf(false) }
-    val closeWorkout: () -> Unit = {
-        if (!closingWorkout) {
-            closingWorkout = true
-            viewModel.stopTimer()
-            onFinish()
+    // Лямбда запоминается: карта действий обучения ссылается на неё, а сам
+    // экран рекомпозируется раз в секунду на каждом тике отсчёта.
+    // `closingWorkout` — делегированное состояние, поэтому лямбда всегда читает
+    // актуальное значение, а не снимок на момент `remember`.
+    val closeWorkout: () -> Unit = remember(viewModel, onFinish) {
+        {
+            if (!closingWorkout) {
+                closingWorkout = true
+                viewModel.stopTimer()
+                onFinish()
+            }
         }
     }
 
@@ -208,19 +213,25 @@ fun ExecutionScreen(
 
     TutorialScreenTargets(
         registry = tutorial.targets,
-        actions = mapOf(
-            TutorialTargets.EXECUTION_PAUSE to {
-                pausedByTutorial = !timerState.isPaused
-                if (!timerState.isPaused) viewModel.pauseTimer()
-            },
-            TutorialTargets.EXECUTION_RESUME to {
-                if (pausedByTutorial) {
-                    pausedByTutorial = false
-                    viewModel.resumeTimer()
-                }
-            },
-            TutorialTargets.EXECUTION_CLOSE to closeWorkout
-        )
+        // Карта запоминается: `TutorialScreenTargets` регистрирует её через
+        // `SideEffect`, то есть после каждой рекомпозиции. Экран отсчёта
+        // рекомпозируется на каждом тике, и без `remember` три действия
+        // переписывались бы в реестр раз в секунду.
+        actions = remember(viewModel, closeWorkout) {
+            mapOf(
+                TutorialTargets.EXECUTION_PAUSE to {
+                    pausedByTutorial = !timerState.isPaused
+                    if (!timerState.isPaused) viewModel.pauseTimer()
+                },
+                TutorialTargets.EXECUTION_RESUME to {
+                    if (pausedByTutorial) {
+                        pausedByTutorial = false
+                        viewModel.resumeTimer()
+                    }
+                },
+                TutorialTargets.EXECUTION_CLOSE to closeWorkout
+            )
+        }
     )
     LaunchedEffect(tutorial.isRunning, pausedByTutorial) {
         if (pausedByTutorial && !tutorial.isRunning) {
@@ -795,7 +806,7 @@ private fun PhaseFullScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        imageVector = if (isPaused) Icons.Default.PlayArrow else AppIcons.Pause,
                         contentDescription = if (isPaused) "Продолжить" else "Пауза",
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(32.dp)
@@ -972,8 +983,22 @@ private fun AnimatedPhaseBackground(color: Color) {
     }
 }
 
+/**
+ * `MM:SS` для таймеров.
+ *
+ * Без `String.format`: функция вызывается на каждом тике отсчёта для текста
+ * 96 sp, а форматирование через форматтер и локаль заметно дороже ручной
+ * сборки и создаёт лишние объекты в самом горячем кадре экрана тренировки.
+ */
 fun formatTime(seconds: Int): String {
-    val m = seconds / 60
-    val s = seconds % 60
-    return String.format(Locale.ROOT, "%02d:%02d", m, s)
+    val safe = seconds.coerceAtLeast(0)
+    val minutes = safe / 60
+    val rest = safe % 60
+    return buildString(5) {
+        if (minutes < 10) append('0')
+        append(minutes)
+        append(':')
+        if (rest < 10) append('0')
+        append(rest)
+    }
 }

@@ -1,21 +1,17 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# Правила R8 для PulseTimer.
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Почти всё нужное приходит consumer-правилами библиотек: Room (доступ к
+# сгенерированному `<Database>_Impl`), Compose, kotlinx.coroutines,
+# androidx.profileinstaller. Поэтому здесь только то, что относится к самому
+# приложению.
+#
+# Рефлексии в коде нет: Room и Navigation используют сгенерированный код и
+# строковые маршруты, JSON-экспорт (`data/backup`) собирается вручную через
+# платформенный `org.json` по строковым ключам. Поэтому data-классы можно
+# обфусцировать — имена полей в файл резервной копии от этого не зависят.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Номера строк в стектрейсах release-сборки: без них падение из Play Console
+# не сопоставить с исходником. Имя файла при этом скрыто, классы остаются
+# обфусцированными — при обратной трассировке используется mapping.txt.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

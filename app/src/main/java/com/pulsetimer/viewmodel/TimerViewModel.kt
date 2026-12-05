@@ -81,8 +81,16 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * Состояние сервиса отдаётся напрямую.
+     *
+     * `TimerService.state` — уже `StateFlow` со значением, поэтому обёртка
+     * `stateIn(...)` была лишней: она добавляла корутину и подписку на каждый
+     * экземпляр ViewModel, а после `WhileSubscribed(5000)` новый подписчик
+     * сначала получал значение по умолчанию — экран отсчёта успевал мигнуть
+     * пустым состоянием при возврате.
+     */
     val timerState: StateFlow<TimerService.ServiceTimerState> = TimerService.state
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TimerService.ServiceTimerState())
 
     /**
      * ID тренировки, которую пользователь только что добавил.
