@@ -16,6 +16,12 @@
 
 param(
     [string]$Package = "com.bahtiarazizov.pulsetimer",
+    # Полное имя активности, а не относительное `.MainActivity`: `applicationId`
+    # (`com.bahtiarazizov.pulsetimer`) не совпадает с namespace (`com.pulsetimer`),
+    # поэтому краткая форма разворачивалась в несуществующий
+    # `com.bahtiarazizov.pulsetimer.MainActivity` и `am start` молча падал с
+    # `Error type 3`, а замер получал «No process found».
+    [string]$Activity = "com.pulsetimer.MainActivity",
     [string]$OutDir = "build\launch-measure"
 )
 
@@ -51,12 +57,16 @@ function Measure-ColdStart([string]$Label) {
     adb logcat -c | Out-Null
     adb shell am force-stop $Package | Out-Null
     adb shell dumpsys gfxinfo $Package reset | Out-Null
-    adb shell am start -W -n "$Package/.MainActivity" | Out-Null
+    $start = adb shell am start -W -n "$Package/$Activity" 2>&1
+    $start |
+        Select-String -Pattern "Status|LaunchState|TotalTime|WaitTime|Error" |
+        Select-Object -First 4 |
+        ForEach-Object { Write-Host $_.Line.Trim() }
     Start-Sleep -Seconds 4
     $path = Join-Path $OutDir "gfxinfo-$Label.txt"
     adb shell dumpsys gfxinfo $Package framestats > $path
     $janky = (Select-String -Path $path -Pattern "Janky frames" | Select-Object -First 1)
-    if ($janky) { Write-Host $janky.Line.Trim() }
+    if ($janky) { Write-Host $janky.Line.Trim() } else { Write-Host "нет статистики кадров в $path" }
     Write-Host "полный вывод: $path"
     adb logcat -d -s LaunchFrames LaunchTimeline > (Join-Path $OutDir "logcat-$Label.txt")
     Write-Host "logcat:       $(Join-Path $OutDir "logcat-$Label.txt")"
