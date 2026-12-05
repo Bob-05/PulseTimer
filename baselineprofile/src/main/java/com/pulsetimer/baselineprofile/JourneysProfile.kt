@@ -37,9 +37,19 @@ class JourneysProfile {
         startActivityAndWait()
         device.waitForIdle()
 
-        // Первый запуск начинается с согласия и онбординга. На уже настроенном
-        // устройстве этих кнопок нет, и шаги пропускаются.
-        ONBOARDING_LABELS.forEach { label -> clickIfShown(device, label) }
+        // Первый запуск начинается с согласия, онбординга и обучения. Проходим
+        // их «вперёд», пока не окажемся на главном экране без слоя подсказок:
+        // на уже настроенном устройстве цикл выходит на первой проверке.
+        // Без этого шага сценарий оставался на онбординге, и профиль получал
+        // только его методы — ни карточки, ни экрана отсчёта.
+        for (attempt in 0 until INTRO_ATTEMPTS) {
+            val onMainScreen = device.hasObject(By.textContains(MAIN_MARKER))
+            val tutorialRunning = device.hasObject(By.textContains(TUTORIAL_MARKER))
+            if (onMainScreen && !tutorialRunning) break
+            INTRO_LABELS.forEach { label ->
+                clickIfShown(device, label, timeoutMillis = INTRO_CLICK_TIMEOUT_MILLIS)
+            }
+        }
 
         val width = device.displayWidth
         val height = device.displayHeight
@@ -56,7 +66,7 @@ class JourneysProfile {
         }
 
         // Лист «Интервалы»: открытие, прокрутка ленты, закрытие.
-        clickIfShown(device, "Изменить", timeoutMillis = 1_000)
+        clickIfShown(device, "Изменить", timeoutMillis = INTRO_CLICK_TIMEOUT_MILLIS)
         device.swipe(
             (width * 0.5f).toInt(),
             (height * 0.7f).toInt(),
@@ -70,8 +80,10 @@ class JourneysProfile {
 
         // Экран отсчёта: первый кадр фазы, пауза/возврат, переход между
         // интервалами свайпом и закрытие тренировки.
-        clickIfShown(device, "СТАРТ", timeoutMillis = 1_000)
-        device.waitForIdle()
+        clickIfShown(device, "СТАРТ", timeoutMillis = INTRO_CLICK_TIMEOUT_MILLIS)
+        // Обучение по экрану отсчёта стартует через ~650 мс после входа и
+        // перехватывает нажатия — снимаем его, чтобы дойти до самих кнопок.
+        clickIfShown(device, "Пропустить", timeoutMillis = INTRO_CLICK_TIMEOUT_MILLIS)
         clickIfShown(device, "Пауза")
         clickIfShown(device, "Продолжить")
         device.swipe(
@@ -90,8 +102,20 @@ class JourneysProfile {
         /** applicationId, а не namespace: на устройстве ставится он. */
         const val PACKAGE_NAME = "com.bahtiarazizov.pulsetimer"
 
-        /** Кнопки согласия и онбординга — те же, что в [StartupProfile]. */
-        val ONBOARDING_LABELS = listOf("Принять", "Продолжить", "Пропустить")
+        /** Кнопки согласия, онбординга и подсказок — в порядке появления. */
+        val INTRO_LABELS = listOf("Принять", "Пропустить", "Далее", "Начать")
+
+        /** Признак главного экрана: кнопка запуска на карточке тренировки. */
+        const val MAIN_MARKER = "СТАРТ"
+
+        /** Признак работающего обучения: подпись шага в подсказке. */
+        const val TUTORIAL_MARKER = "Шаг "
+
+        /** Сколько раз пробуем пройти вступительные экраны. */
+        const val INTRO_ATTEMPTS = 8
+
+        /** Ожидание элемента на медленном эмуляторе: переходы Compose не мгновенны. */
+        const val INTRO_CLICK_TIMEOUT_MILLIS = 1_500L
 
         /** Кадров в свайпе: достаточно, чтобы проигрались инерция и анимации. */
         const val SWIPE_STEPS = 20
