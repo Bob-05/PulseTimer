@@ -2,19 +2,24 @@ package com.pulsetimer.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -49,6 +54,7 @@ import com.pulsetimer.ui.theme.familyContainer
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.resolveIconKey
 import com.pulsetimer.ui.theme.workoutIconLabel
+import com.pulsetimer.ui.util.formatCompactDuration
 import com.pulsetimer.ui.util.formatIntervalDuration
 import com.pulsetimer.ui.util.formatShortTimestamp
 import com.pulsetimer.ui.util.sessionStatusShort
@@ -263,6 +269,7 @@ private fun HistoryStats(logs: List<SessionLogEntity>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .padding(start = 24.dp, end = 24.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -270,24 +277,35 @@ private fun HistoryStats(logs: List<SessionLogEntity>) {
             value = "${logs.size}",
             label = "Тренировок",
             container = MaterialTheme.pulseColors.card,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         )
         PulseKpiTile(
-            value = formatIntervalDuration(totalSeconds),
+            value = formatCompactDuration(totalSeconds),
             label = "Общее время",
             container = MaterialTheme.pulseColors.card,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         )
         PulseKpiTile(
-            value = formatIntervalDuration(average),
+            value = formatCompactDuration(average),
             label = "Средняя",
             container = MaterialTheme.pulseColors.card,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         )
     }
 }
 
-/** Чипы фильтра: 40 dp, активный — заливка акцента. */
+/**
+ * Чипы фильтра: 40 dp, активный — заливка акцента.
+ *
+ * Ряд прокручивается по горизонтали: на узком экране и при увеличенном
+ * системном шрифте три подписи не помещаются и раньше обрезались краем.
+ */
 @Composable
 private fun HistoryFilters(
     selected: HistoryFilter,
@@ -296,7 +314,8 @@ private fun HistoryFilters(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp)
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         HistoryFilter.entries.forEach { filter ->
@@ -310,8 +329,12 @@ private fun HistoryFilters(
 }
 
 /**
- * Строка истории: значок семейства 44, название 16 Bold, дата и длительность
- * 12 Light, статус справа и шеврон. Тап открывает детали.
+ * Строка истории: значок семейства 56, название 16 Bold, дата/время и
+ * длительность со статусом 12 Light, меню справа. Тап открывает детали.
+ *
+ * Высота — минимум 72 dp и может расти: при крупном системном шрифте две
+ * строки подписи не должны обрезаться. Подпись разбита на две строки, чтобы
+ * статус «завершена/прервана/остановлена» не выталкивался за край многоточием.
  *
  * Удаление свайпом не дублируем отдельным жестом: строка удаляется из меню
  * деталей и кнопкой «Очистить». Подсказка внизу экрана описывает тап.
@@ -328,11 +351,11 @@ private fun HistoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(HISTORY_ROW_HEIGHT)
+            .heightIn(min = HISTORY_ROW_HEIGHT)
             .clip(MaterialTheme.shapes.small)
             .background(colors.card)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -351,8 +374,14 @@ private fun HistoryRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${formatShortTimestamp(log.startedAt)} · " +
-                    formatIntervalDuration(log.totalDurationSeconds) + " · " +
+                text = formatShortTimestamp(log.startedAt),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = formatIntervalDuration(log.totalDurationSeconds) + " · " +
                     sessionStatusShort(log),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,

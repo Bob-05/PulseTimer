@@ -4,10 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +35,7 @@ import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.resolveIconKey
 import com.pulsetimer.ui.theme.workoutIconLabel
-import com.pulsetimer.ui.util.formatIntervalDuration
+import com.pulsetimer.ui.util.formatCompactDuration
 import com.pulsetimer.ui.util.formatShortTimestamp
 import com.pulsetimer.ui.util.sessionStatusText
 import com.pulsetimer.viewmodel.TimerViewModel
@@ -112,35 +115,18 @@ private fun DetailContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SessionSummaryCard(log)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            PulseKpiTile(
-                value = formatIntervalDuration(log.totalDurationSeconds),
-                label = "Факт",
-                container = colors.inset,
-                modifier = Modifier.weight(1f)
-            )
-            PulseKpiTile(
-                value = formatIntervalDuration(log.plannedDurationSeconds),
-                label = "План",
-                container = colors.inset,
-                modifier = Modifier.weight(1f)
-            )
-            PulseKpiTile(
-                value = "${log.completedIntervals} из ${log.totalIntervals}",
-                label = "Пройдено",
-                container = colors.inset,
-                modifier = Modifier.weight(1f)
-            )
-            PulseKpiTile(
-                value = "$skipped",
-                label = "Пропущено",
-                container = colors.inset,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        KpiRow(
+            firstValue = formatCompactDuration(log.totalDurationSeconds),
+            firstLabel = "Факт",
+            secondValue = formatCompactDuration(log.plannedDurationSeconds),
+            secondLabel = "План"
+        )
+        KpiRow(
+            firstValue = "${log.completedIntervals} из ${log.totalIntervals}",
+            firstLabel = "Пройдено",
+            secondValue = "$skipped",
+            secondLabel = "Пропущено"
+        )
         PulseSection(
             title = "Интервалы",
             contentPadding = PaddingValues(DETAIL_SECTION_PADDING)
@@ -169,6 +155,45 @@ private fun DetailContent(
                 color = colors.textSecondary
             )
         }
+    }
+}
+
+/**
+ * Пара KPI-плиток в ряд. Четыре плитки в одну строку не помещались:
+ * значение и подпись переносились и ломали высоты. Пары растягиваются
+ * до общей высоты через `IntrinsicSize`, поэтому подписи в две строки
+ * выглядят ровно.
+ */
+@Composable
+private fun KpiRow(
+    firstValue: String,
+    firstLabel: String,
+    secondValue: String,
+    secondLabel: String
+) {
+    val colors = MaterialTheme.pulseColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PulseKpiTile(
+            value = firstValue,
+            label = firstLabel,
+            container = colors.inset,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        )
+        PulseKpiTile(
+            value = secondValue,
+            label = secondLabel,
+            container = colors.inset,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        )
     }
 }
 

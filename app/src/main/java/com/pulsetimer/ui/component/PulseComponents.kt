@@ -518,6 +518,11 @@ fun PulseProgressBar(
 /**
  * KPI-плитка истории: значение 20 Bold и подпись 12 Light.
  * [container] — подложка: в деталях это `inset`, в шапке истории — `card`.
+ *
+ * Значение всегда в одну строку: в ряду из трёх-четырёх плиток места мало,
+ * и перенос ломал высоты соседей. Длинные значения передаются в компактном
+ * формате (`formatCompactDuration`), а `Ellipsis` — страховка от обрезания
+ * по краю, а не основной сценарий.
  */
 @Composable
 fun PulseKpiTile(
@@ -536,12 +541,17 @@ fun PulseKpiTile(
         Text(
             text = value,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
