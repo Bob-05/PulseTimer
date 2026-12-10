@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -46,6 +48,16 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _templatesLoaded = MutableStateFlow(false)
+
+    /**
+     * Очередь записи порядка интервалов.
+     *
+     * Перестановка читает список из БД и пишет его целиком. Два быстрых
+     * перемещения подряд без сериализации прочитали бы один и тот же
+     * «до»-список, и второе перезаписало бы порядок первого. Мьютекс делает
+     * пары «прочитал → записал» неделимыми; сами записи и так короткие.
+     */
+    private val intervalOrderMutex = Mutex()
 
     /**
      * Первый снимок списка тренировок уже пришёл из базы.
@@ -251,19 +263,26 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
      * Позиции считает лента редактора — она же ведёт перетаскивание ручкой,
      * поэтому ViewModel не угадывает «выше / ниже», а пишет готовый порядок.
      * Арифметика вынесена в чистую [moveInterval]: её проверяют обычным
-     * JVM-тестом, без Room и эмулятора.
+     * JVM-тестом, без Room и эмулятора. Ту же функцию вызывает предпросмотр в
+     * листе, поэтому порядок на экране и порядок в БД совпадают.
      *
      * Запись идёт только при реальном изменении порядка: отпускание карточки
      * на месте иначе давало бы лишний UPDATE всей ленты, а лента — лишнюю
      * перерисовку посреди только что закончившегося жеста.
+     *
+     * Перестановки сериализуются мьютексом: два быстрых перемещения (например,
+     * «выше» дважды подряд) иначе прочитали бы один и тот же «до»-список и
+     * второе записало бы порядок поверх первого.
      */
     fun moveIntervalTo(templateId: Long, fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex) return
         viewModelScope.launch {
-            val ordered = dao.getIntervalsByTemplateId(templateId).first()
-            val reordered = moveInterval(ordered, fromIndex, toIndex)
-            if (reordered == ordered) return@launch
-            dao.reorderIntervals(reordered)
+            intervalOrderMutex.withLock {
+                val ordered = dao.getIntervalsByTemplateId(templateId).first()
+                val reordered = moveInterval(ordered, fromIndex, toIndex)
+                if (reordered == ordered) return@withLock
+                dao.reorderIntervals(reordered)
+            }
         }
     }
 

@@ -15,6 +15,11 @@ import com.pulsetimer.data.entity.IntervalEntity
  * `orderIndex`, исчезают, и значение не растёт бесконечно при повторном
  * дублировании.
  *
+ * Строки, у которых номер не изменился, возвращаются теми же экземплярами:
+ * `IntervalEntity` — `data class`, и Compose пропускает рекомпозицию строки,
+ * если её параметры равны. Иначе после каждой вставки пересобиралась бы вся
+ * лента, хотя сдвинулись только строки ниже оригинала.
+ *
  * @param ordered интервалы тренировки в текущем порядке (`orderIndex ASC, id ASC`).
  * @param sourceIndex позиция оригинала в [ordered].
  */
@@ -22,7 +27,8 @@ internal fun shiftOrderIndexesForCopy(
     ordered: List<IntervalEntity>,
     sourceIndex: Int
 ): List<IntervalEntity> = ordered.mapIndexed { index, interval ->
-    interval.copy(orderIndex = if (index <= sourceIndex) index else index + 1)
+    val orderIndex = if (index <= sourceIndex) index else index + 1
+    if (interval.orderIndex == orderIndex) interval else interval.copy(orderIndex = orderIndex)
 }
 
 /**
@@ -36,6 +42,13 @@ internal fun shiftOrderIndexesForCopy(
  * `orderIndex ASC, id ASC`, поэтому после «дыр» и дублей, накопившихся прежними
  * перестановками, карточка встала бы не туда, куда её отпустили, — порядок
  * решил бы `id`. Нормализация заодно не даёт значению расти при каждом drag.
+ *
+ * Строки, чей номер не изменился, возвращаются теми же экземплярами: лента
+ * рисуется из `List<IntervalEntity>`, и совпадающие `data class` Compose
+ * пропускает. Без этого после drop пересобирались бы все строки, хотя съехали
+ * только те, что попали между [from] и [to]. Эту же функцию вызывает
+ * предпросмотр перетаскивания в листе «Интервалы», поэтому порядок на экране
+ * и порядок, который запишется в БД, совпадают по построению.
  *
  * Совпадающие и невалидные индексы возвращают [ordered] как есть: цель
  * перетаскивания считается по видимым элементам, и в крайних положениях она
@@ -57,7 +70,9 @@ internal fun moveInterval(
 
     val reordered = ordered.toMutableList()
     reordered.add(to, reordered.removeAt(from))
-    return reordered.mapIndexed { index, interval -> interval.copy(orderIndex = index) }
+    return reordered.mapIndexed { index, interval ->
+        if (interval.orderIndex == index) interval else interval.copy(orderIndex = index)
+    }
 }
 
 /**
@@ -66,6 +81,10 @@ internal fun moveInterval(
  * Удалённая строка получает новый id и ставится на сохранённую позицию,
  * существующие строки со следующими номерами сдвигаются на единицу,
  * а итоговая нумерация нормализуется в непрерывный диапазон.
+ *
+ * Строки, чей номер не изменился, возвращаются теми же экземплярами — как и в
+ * остальных функциях порядка: иначе после «Отменить» Compose пересобирал бы
+ * всю ленту, хотя вернулась одна строка.
  */
 internal fun prepareRestoredIntervals(
     ordered: List<IntervalEntity>,
@@ -74,5 +93,7 @@ internal fun prepareRestoredIntervals(
     val targetIndex = restored.orderIndex.coerceIn(0, ordered.size)
     val result = ordered.toMutableList()
     result.add(targetIndex, restored.copy(id = 0L, orderIndex = targetIndex))
-    return result.mapIndexed { index, interval -> interval.copy(orderIndex = index) }
+    return result.mapIndexed { index, interval ->
+        if (interval.orderIndex == index) interval else interval.copy(orderIndex = index)
+    }
 }

@@ -1,5 +1,8 @@
 package com.pulsetimer.ui.component
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,13 +51,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.pulsetimer.data.dao.moveInterval
 import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.ui.theme.INTERVAL_COLOR_BERRY
 import com.pulsetimer.ui.theme.INTERVAL_COLOR_MINT
@@ -66,7 +72,7 @@ import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.ui.util.formatIntervalDuration
 import com.pulsetimer.ui.util.intervalSummary
 import com.pulsetimer.viewmodel.IntervalSpec
-import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -95,6 +101,28 @@ private const val INTERVALS_CHIPS_PER_ROW = 2
 
 /** Предел ожидания копии в списке перед прокруткой к ней (best-effort). */
 private const val INTERVALS_COPY_SCROLL_TIMEOUT_MILLIS = 1_000L
+
+/**
+ * Предел ожидания подтверждения перестановки от БД.
+ *
+ * После отпускания строки предпросмотр порядка остаётся на экране, пока Room
+ * не отдаст тот же порядок: иначе между drop и записью лента успела бы
+ * мигнуть старым порядком. Запись идёт в той же транзакции и обычно доходит за
+ * один-два кадра; таймаут — страховка на случай ошибки БД, чтобы лента не
+ * залипла в предпросмотре.
+ */
+private const val INTERVALS_DROP_CONFIRM_TIMEOUT_MILLIS = 500L
+
+/**
+ * Пружина переезда строк после перестановки.
+ *
+ * Без отскока: строки «доезжают» до нового слота и останавливаются, иначе на
+ * перетаскивании ручкой соседи пружинили бы под пальцем. Перетаскиваемой
+ * строке спецификация не передаётся вовсе — она должна стоять ровно под
+ * пальцем, без задержки на анимацию слота.
+ */
+private val INTERVALS_PLACEMENT_SPEC: FiniteAnimationSpec<IntOffset> =
+    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
 
 /**
  * Пресет добавления интервала. Цвета — данные интервала из палитры эталона,
@@ -131,6 +159,12 @@ private val INTERVALS_PRESETS = listOf(
  * лист. Удаление обратимо — снэкбар с «Отменить» живёт внутри листа, иначе он
  * оказался бы под затемнением.
  *
+ * Перестановка перетаскиванием показывается сразу: пока строка в руке, порядок
+ * меняется только в локальном предпросмотре, соседи съезжают с анимацией
+ * `animateItem`, а в БД уходит одна запись на отпускании. Предпросмотр остаётся
+ * на экране, пока Room не подтвердит порядок, поэтому между drop и записью
+ * лента не мигает старой расстановкой.
+ *
  * @param scrollToCopy поток id только что созданной копии: лист сам
  *   прокручивается к ней, но прокрутка best-effort и ничего не ломает.
  */
@@ -160,7 +194,58 @@ fun IntervalsSheet(
     // и `remember` внутри неё потерял бы смещение прямо посреди жеста.
     var draggedId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var dragTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(0) }
+    var dragStepPx by remember { mutableFloatStateOf(0f) }
+
+    // Локальный порядок на время перестановки: `null` — показываем данные БД.
+    // Пока строка в руке, лента переставляется только здесь: в БД не уходит ни
+    // одного UPDATE, а предпросмотр не зависит от скорости записи.
+    var preview by remember { mutableStateOf<List<IntervalEntity>?>(null) }
+    // Запись отправлена, ждём, пока Room отдаст тот же порядок: до этого
+    // момента предпросмотр остаётся на экране, иначе между drop и
+    // подтверждением лента успела бы мигнуть старой расстановкой.
+    var awaitingConfirm by remember { mutableStateOf(false) }
+    val displayed = preview ?: intervals
+    val fallbackRowStepPx = with(LocalDensity.current) {
+        (INTERVALS_ROW_HEIGHT + INTERVALS_ROW_GAP).toPx()
+    }
+
+    // Предпросмотр снимается сам, когда БД подтвердила порядок. Другой набор
+    // id — это чужая правка (удаление, дублирование, добавление): она важнее
+    // предпросмотра, и лента сразу показывает данные БД.
+    LaunchedEffect(intervals, draggedId, awaitingConfirm) {
+        val current = preview ?: return@LaunchedEffect
+        if (draggedId != null || !awaitingConfirm) return@LaunchedEffect
+        val databaseIds = intervals.map { it.id }
+        val previewIds = current.map { it.id }
+        if (databaseIds == previewIds || databaseIds.toSet() != previewIds.toSet()) {
+            preview = null
+            awaitingConfirm = false
+        }
+    }
+
+    // Страховка: если запись не дошла (ошибка БД), лента не должна залипнуть в
+    // предпросмотре — по таймауту показываем то, что реально лежит в базе.
+    // Ключ — вместе с предпросмотром: каждое новое перемещение перезапускает
+    // отсчёт, иначе таймаут первого снял бы предпросмотр второго.
+    LaunchedEffect(awaitingConfirm, preview) {
+        if (!awaitingConfirm) return@LaunchedEffect
+        delay(INTERVALS_DROP_CONFIRM_TIMEOUT_MILLIS)
+        if (draggedId == null) {
+            preview = null
+            awaitingConfirm = false
+        }
+    }
+
+    // Перестановка из меню ⋮ идёт тем же путём, что и жест: сначала локальный
+    // предпросмотр (строки съезжают с анимацией), затем одна запись в БД.
+    fun commitMove(from: Int, to: Int) {
+        val base = preview ?: intervals
+        if (from !in base.indices || to !in base.indices || from == to) return
+        preview = moveInterval(base, from, to)
+        awaitingConfirm = true
+        onMove(from, to)
+    }
 
     LaunchedEffect(listState, scrollToCopy) {
         if (scrollToCopy == null) return@LaunchedEffect
@@ -198,7 +283,7 @@ fun IntervalsSheet(
                     .padding(start = 24.dp, end = 24.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                SummaryRow(intervals)
+                SummaryRow(displayed)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -214,23 +299,34 @@ fun IntervalsSheet(
                         .padding(INTERVALS_LIST_PADDING),
                     verticalArrangement = Arrangement.spacedBy(INTERVALS_ROW_GAP)
                 ) {
-                    itemsIndexed(items = intervals, key = { _, item -> item.id }) { index, interval ->
+                    itemsIndexed(items = displayed, key = { _, item -> item.id }) { index, interval ->
+                        val isDragged = draggedId == interval.id
                         IntervalSheetRowHost(
                             interval = interval,
                             index = index,
-                            count = intervals.size,
-                            isDragged = draggedId == interval.id,
+                            count = displayed.size,
+                            isDragged = isDragged,
                             // Смещение передаётся лямбдой, а не значением:
                             // читается оно внутри `graphicsLayer`, поэтому
                             // перетаскивание обновляет только слой строки, без
-                            // рекомпозиции на каждый кадр жеста.
+                            // рекомпозиции на каждый кадр жеста. Стартовый
+                            // индекс и шаг меняются один раз за жест, поэтому
+                            // их можно передать значениями.
                             dragOffsetY = { dragOffsetY },
+                            dragStartIndex = dragStartIndex,
+                            dragStepPx = dragStepPx,
+                            // Пружина переезда нужна всем строкам, кроме
+                            // перетаскиваемой: её слот обязан меняться в том же
+                            // кадре, иначе строка отстанет от пальца.
+                            itemModifier = Modifier.animateItem(
+                                placementSpec = if (isDragged) null else INTERVALS_PLACEMENT_SPEC
+                            ),
                             targets = targets,
                             onClick = { if (draggedId == null) onEditInterval(interval) },
                             onDuplicate = { onDuplicate(interval) },
-                            onMoveUp = { if (index > 0) onMove(index, index - 1) },
+                            onMoveUp = { if (index > 0) commitMove(index, index - 1) },
                             onMoveDown = {
-                                if (index < intervals.size - 1) onMove(index, index + 1)
+                                if (index < displayed.size - 1) commitMove(index, index + 1)
                             },
                             onDelete = {
                                 onDelete(interval)
@@ -254,14 +350,25 @@ fun IntervalsSheet(
                             dragModifier = Modifier.pointerInput(interval.id) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
+                                        // База предпросмотра — данные БД: если
+                                        // прошлая перестановка ещё не
+                                        // подтверждена, новая начинается с
+                                        // актуального списка, а не с него же
+                                        // плюс прошлый предпросмотр.
+                                        preview = latestIntervals
+                                        awaitingConfirm = false
                                         draggedId = interval.id
                                         dragOffsetY = 0f
                                         // Индекс берём из актуального списка, а
                                         // не из композиции: после
                                         // переупорядочивания скомпонованный
                                         // `index` может быть уже устаревшим.
-                                        dragTargetIndex = latestIntervals
+                                        dragStartIndex = latestIntervals
                                             .indexOfFirst { it.id == interval.id }
+                                        dragStepPx = measureRowStepPx(
+                                            listState = listState,
+                                            fallbackPx = fallbackRowStepPx
+                                        )
                                         haptics.performHapticFeedback(
                                             HapticFeedbackType.LongPress
                                         )
@@ -269,29 +376,59 @@ fun IntervalsSheet(
                                     onDrag = { change, amount ->
                                         change.consume()
                                         dragOffsetY += amount.y
-                                        dragTargetIndex = resolveDragTargetIndex(
-                                            listState = listState,
-                                            draggedId = interval.id,
-                                            draggedIndex = latestIntervals
-                                                .indexOfFirst { it.id == interval.id },
-                                            offsetY = dragOffsetY,
-                                            count = latestIntervals.size
-                                        )
+                                        val list = preview
+                                        if (list != null) {
+                                            val currentIndex = list.indexOfFirst {
+                                                it.id == interval.id
+                                            }
+                                            val targetIndex = resolveDropIndex(
+                                                startIndex = dragStartIndex,
+                                                dragDeltaPx = dragOffsetY,
+                                                rowStepPx = dragStepPx,
+                                                count = list.size,
+                                                // Цель ограничена видимой частью:
+                                                // автопрокрутки нет, и строка,
+                                                // уехавшая за обрезку, исчезла бы
+                                                // с экрана.
+                                                minIndex = listState.layoutInfo
+                                                    .visibleItemsInfo.firstOrNull()?.index ?: 0,
+                                                maxIndex = listState.layoutInfo
+                                                    .visibleItemsInfo.lastOrNull()?.index
+                                                    ?: list.lastIndex
+                                            )
+                                            if (currentIndex >= 0 && targetIndex != currentIndex) {
+                                                // Перестановка только в локальном
+                                                // списке: соседи съезжают с
+                                                // анимацией `animateItem`, а в БД
+                                                // уйдёт одна запись на отпускании.
+                                                preview = moveInterval(
+                                                    list,
+                                                    currentIndex,
+                                                    targetIndex
+                                                )
+                                            }
+                                        }
                                     },
                                     onDragEnd = {
-                                        val from = latestIntervals.indexOfFirst { it.id == draggedId }
-                                        val to = dragTargetIndex
-                                        if (from >= 0 && to != null && to != from) {
-                                            onMove(from, to)
-                                        }
+                                        val from = dragStartIndex
+                                        val to = preview
+                                            ?.indexOfFirst { it.id == interval.id } ?: -1
                                         draggedId = null
                                         dragOffsetY = 0f
-                                        dragTargetIndex = null
+                                        if (to >= 0 && to != from) {
+                                            awaitingConfirm = true
+                                            onMove(from, to)
+                                        } else {
+                                            // Отпустили на месте: писать нечего,
+                                            // предпросмотр совпадает с БД.
+                                            preview = null
+                                        }
                                     },
                                     onDragCancel = {
                                         draggedId = null
                                         dragOffsetY = 0f
-                                        dragTargetIndex = null
+                                        preview = null
+                                        awaitingConfirm = false
                                     }
                                 )
                             }
@@ -371,6 +508,12 @@ private fun IntervalSheetRowHost(
     isDragged: Boolean,
     /** Смещение строки под пальцем; читается в `graphicsLayer`, не в композиции. */
     dragOffsetY: () -> Float,
+    /** Позиция строки в начале жеста: от неё отсчитывается переезд слота. */
+    dragStartIndex: Int,
+    /** Шаг ленты в пикселях: на столько сдвигается слот при смене позиции. */
+    dragStepPx: Float,
+    /** Модификатор элемента ленты: `animateItem` вешает вызывающий код. */
+    itemModifier: Modifier,
     targets: TutorialTargetRegistry?,
     onClick: () -> Unit,
     onDuplicate: () -> Unit,
@@ -381,11 +524,23 @@ private fun IntervalSheetRowHost(
 ) {
     IntervalSheetRow(
         interval = interval,
+        position = index,
         canMoveUp = index > 0,
         canMoveDown = index < count - 1,
-        modifier = Modifier
+        modifier = itemModifier
             .zIndex(if (isDragged) 1f else 0f)
-            .graphicsLayer { translationY = if (isDragged) dragOffsetY() else 0f }
+            .graphicsLayer {
+                // Строка остаётся под пальцем, хотя её слот уже переехал:
+                // смещение пальца отсчитывается от исходного слота, а
+                // `(index - dragStartIndex) * dragStepPx` — переезд самого
+                // слота. Читается всё в слое, поэтому жест не рекомпозирует
+                // ленту на каждый кадр.
+                translationY = if (isDragged) {
+                    dragOffsetY() - (index - dragStartIndex) * dragStepPx
+                } else {
+                    0f
+                }
+            }
             .then(
                 if (index == 0 && targets != null) {
                     Modifier.tutorialTarget(targets, TutorialTargets.INTERVALS_ROW)
@@ -408,44 +563,14 @@ private fun IntervalSheetRowHost(
 }
 
 /**
- * Позиция, на которую встанет перетаскиваемая строка.
- *
- * Считается по видимым элементам ленты: берём ту строку, чей центр ближе всего
- * к центру перетаскиваемой. Так порог переключения получается естественным
- * (половина высоты соседа) и не зависит от точной высоты строки.
- */
-private fun resolveDragTargetIndex(
-    listState: LazyListState,
-    draggedId: Long,
-    draggedIndex: Int,
-    offsetY: Float,
-    count: Int
-): Int {
-    val visible = listState.layoutInfo.visibleItemsInfo
-    val dragged = visible.firstOrNull { item -> item.key == draggedId } ?: return draggedIndex
-    // `offset` элемента — смещение от верхнего края ленты; `offsetY` — палец.
-    val draggedCenter = dragged.offset + offsetY + dragged.size / 2f
-    var best = draggedIndex
-    var bestDistance = Float.MAX_VALUE
-    visible.forEach { item ->
-        if (item.key == draggedId || item.index !in 0 until count) return@forEach
-        val center = item.offset + item.size / 2f
-        val distance = abs(center - draggedCenter)
-        if (distance < bestDistance) {
-            bestDistance = distance
-            best = item.index
-        }
-    }
-    return best.coerceIn(0, (count - 1).coerceAtLeast(0))
-}
-
-/**
  * Строка интервала: ручка перетаскивания, номер, название с длительностью и
  * меню ⋮. Фон и текст — тинт семейства интервала (`intervalTone`).
  */
 @Composable
 private fun IntervalSheetRow(
     interval: IntervalEntity,
+    /** Позиция в ленте: номер строки считается по ней, а не по `orderIndex`. */
+    position: Int,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     modifier: Modifier = Modifier,
@@ -488,7 +613,7 @@ private fun IntervalSheetRow(
             DragDots(color = tone.content)
         }
         Text(
-            text = "${interval.orderIndex + 1}",
+            text = "${position + 1}",
             style = MaterialTheme.typography.labelMedium,
             color = tone.content
         )
