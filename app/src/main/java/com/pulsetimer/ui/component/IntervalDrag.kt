@@ -21,14 +21,14 @@ import kotlin.math.roundToInt
  * `layoutInfo`, ни поиска по списку здесь нет, границы видимой части приходят
  * аргументами.
  *
- * Цель дополнительно зажимается в `minIndex..maxIndex`: автопрокрутки при
- * перетаскивании нет, и строка, уехавшая за обрезку ленты, просто исчезла бы с
- * экрана. Пока лента не прокручивается, видимый диапазон постоянен, поэтому
- * зажим не мешает жесту. Палец может уйти и за края списка — тогда целью
- * становится крайняя строка.
+ * Цель дополнительно зажимается в `minIndex..maxIndex`: видимый диапазон важен
+ * и при автопрокрутке — строка не должна уезжать за обрезку ленты. Палец может
+ * уйти и за края списка — тогда целью становится крайняя видимая строка.
+ * После каждого шага автопрокрутки вызывающий код пересчитывает цель, поэтому
+ * прокрутка «продвигает» цель вместе с содержимым ленты.
  *
  * @param startIndex позиция строки в момент начала жеста.
- * @param dragDeltaPx накопленное смещение пальца по вертикали.
+ * @param dragDeltaPx полное смещение строки: палец плюс автопрокрутка.
  * @param rowStepPx расстояние между слотами строк (высота + зазор) в пикселях.
  * @param count количество интервалов в ленте.
  * @param minIndex первый видимый индекс — нижняя граница цели.
@@ -66,4 +66,51 @@ internal fun measureRowStepPx(listState: LazyListState, fallbackPx: Float): Floa
     if (visible.size < 2) return fallbackPx
     val step = abs(visible[1].offset - visible[0].offset)
     return if (step > 0) step.toFloat() else fallbackPx
+}
+
+/**
+ * Смещение автопрокрутки за один кадр, пока строку держат у края ленты.
+ *
+ * Строка не должна упираться в край списка: когда её центр входит в крайнюю
+ * зону [edgeZonePx], лента начинает ехать, и цель перетаскивания «продвигается»
+ * вместе с содержимым. Считается по центру, а не по краю строки: последняя
+ * видимая строка и так стоит вплотную к краю, и по краю прокрутка включалась бы
+ * сразу после нажатия на ручку — без единого движения пальца.
+ *
+ * Скорость растёт линейно с глубиной захода в зону и ограничена
+ * [maxSpeedPxPerSecond], а шаг за кадр считается по времени кадра — поэтому на
+ * 60 и 120 Гц движение одинаковое.
+ *
+ * Знак результата — направление прокрутки в терминах `dispatchRawDelta`:
+ * положительное значение прокручивает ленту вперёд (строки уезжают вверх),
+ * отрицательное — назад. Ноль означает «у края не стоим, прокручивать нечего».
+ *
+ * @param rowCenterPx вертикальный центр перетаскиваемой строки.
+ * @param viewportStartPx верхняя граница видимой части ленты.
+ * @param viewportEndPx нижняя граница видимой части ленты.
+ * @param edgeZonePx глубина крайней зоны, в которой включается прокрутка.
+ * @param maxSpeedPxPerSecond скорость у самого края.
+ * @param frameSeconds длительность текущего кадра в секундах.
+ */
+internal fun resolveAutoScrollDeltaPx(
+    rowCenterPx: Float,
+    viewportStartPx: Float,
+    viewportEndPx: Float,
+    edgeZonePx: Float,
+    maxSpeedPxPerSecond: Float,
+    frameSeconds: Float
+): Float {
+    if (frameSeconds <= 0f || edgeZonePx <= 0f || maxSpeedPxPerSecond <= 0f) return 0f
+    if (viewportEndPx <= viewportStartPx) return 0f
+    // Нижний край важнее верхнего: в узком окне зоны перекрываются, и без
+    // приоритета прокрутка дёргалась бы в обе стороны.
+    val bottomDepth = rowCenterPx - (viewportEndPx - edgeZonePx)
+    if (bottomDepth > 0f) {
+        return maxSpeedPxPerSecond * frameSeconds * (bottomDepth / edgeZonePx).coerceAtMost(1f)
+    }
+    val topDepth = (viewportStartPx + edgeZonePx) - rowCenterPx
+    if (topDepth > 0f) {
+        return -maxSpeedPxPerSecond * frameSeconds * (topDepth / edgeZonePx).coerceAtMost(1f)
+    }
+    return 0f
 }
