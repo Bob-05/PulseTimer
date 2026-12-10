@@ -250,7 +250,11 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
                         durationSeconds = spec.durationSeconds,
                         colorHex = spec.colorHex,
                         // Номер перезапишет DAO: значение здесь не используется.
-                        orderIndex = 0
+                        orderIndex = 0,
+                        // Пользовательский чип возвращает интервал с его значком:
+                        // остальные настройки (фон, мелодия) — медиа конкретной
+                        // строки, их копирование не переносится сюда.
+                        iconEmoji = spec.iconEmoji
                     )
                 }
             )
@@ -559,9 +563,12 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
  * @property name название интервала, как его увидит пользователь.
  * @property durationSeconds длительность в секундах.
  * @property colorHex цвет в формате `#RRGGBB` — как в остальных сущностях.
+ * @property iconEmoji значок интервала: пользовательский чип возвращает его
+ *   вместе с названием, временем и цветом.
  */
 data class IntervalSpec(
     val name: String,
     val durationSeconds: Int,
-    val colorHex: String
+    val colorHex: String,
+    val iconEmoji: String = "⏱️"
 )

@@ -62,13 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.pulsetimer.data.dao.moveInterval
 import com.pulsetimer.data.entity.IntervalEntity
-import com.pulsetimer.ui.theme.INTERVAL_COLOR_BERRY
-import com.pulsetimer.ui.theme.INTERVAL_COLOR_MINT
 import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.TutorialTargetRegistry
 import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.util.buildQuickAddPresets
 import com.pulsetimer.ui.util.formatIntervalDuration
 import com.pulsetimer.ui.util.intervalSummary
 import com.pulsetimer.viewmodel.IntervalSpec
@@ -123,33 +122,6 @@ private const val INTERVALS_DROP_CONFIRM_TIMEOUT_MILLIS = 500L
  */
 private val INTERVALS_PLACEMENT_SPEC: FiniteAnimationSpec<IntOffset> =
     spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-
-/**
- * Пресет добавления интервала. Цвета — данные интервала из палитры эталона,
- * поэтому в разметке нет ни одного сырого цвета.
- */
-private data class IntervalsPreset(
-    val label: String,
-    val specs: List<IntervalSpec>
-)
-
-private val INTERVALS_PRESETS = listOf(
-    IntervalsPreset(
-        label = "Работа · 20 с",
-        specs = listOf(IntervalSpec("Работа", 20, INTERVAL_COLOR_BERRY))
-    ),
-    IntervalsPreset(
-        label = "Отдых · 10 с",
-        specs = listOf(IntervalSpec("Отдых", 10, INTERVAL_COLOR_MINT))
-    ),
-    IntervalsPreset(
-        label = "Работа + отдых",
-        specs = listOf(
-            IntervalSpec("Работа", 20, INTERVAL_COLOR_BERRY),
-            IntervalSpec("Отдых", 10, INTERVAL_COLOR_MINT)
-        )
-    )
-)
 
 /**
  * Модалка «Интервалы» по макету `128:945`: сводка, список интервалов с ручкой
@@ -436,6 +408,7 @@ fun IntervalsSheet(
                     }
                 }
                 AddIntervalBlock(
+                    intervals = intervals,
                     onAddPreset = onAddPreset,
                     onCreateCustom = onCreateCustom,
                     modifier = targets
@@ -760,16 +733,26 @@ private fun DragDots(color: Color) {
 
 /**
  * Блок «Добавить интервал»: подпись 14 Light и чипы-пресеты 40 dp.
+ *
+ * Время стандартных пресетов считает [buildQuickAddPresets] по интервалам
+ * текущей тренировки, поэтому «Работа» и «Отдых» предлагают секунды, которые
+ * пользователь уже задал сам. Следом идут его собственные интервалы — их можно
+ * вернуть в тренировку одним нажатием.
+ *
  * «Свой интервал» — единственный чип с акцентной рамкой: он открывает форму.
+ * Чипы делят ряд поровну (по два) и обрезают длинные названия многоточием:
+ * пользовательское имя может быть любым, а блок не должен разъезжаться.
  */
 @Composable
 private fun AddIntervalBlock(
+    intervals: List<IntervalEntity>,
     onAddPreset: (List<IntervalSpec>) -> Unit,
     onCreateCustom: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
-    val chips = INTERVALS_PRESETS.map { preset ->
+    val presets = remember(intervals) { buildQuickAddPresets(intervals) }
+    val chips = presets.map { preset ->
         AddIntervalChip(
             label = preset.label,
             onClick = { onAddPreset(preset.specs) }
@@ -802,8 +785,14 @@ private fun AddIntervalBlock(
                         PresetChip(
                             label = chip.label,
                             accent = chip.accent,
-                            onClick = chip.onClick
+                            onClick = chip.onClick,
+                            modifier = Modifier.weight(1f)
                         )
+                    }
+                    // Неполный ряд добиваем пустым местом: иначе последний
+                    // чип растянулся бы на всю ширину и выбился из сетки.
+                    if (rowChips.size < INTERVALS_CHIPS_PER_ROW) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -823,11 +812,12 @@ private class AddIntervalChip(
 private fun PresetChip(
     label: String,
     onClick: () -> Unit,
-    accent: Boolean = false
+    accent: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
     Row(
-        modifier = Modifier
+        modifier = modifier
             .height(40.dp)
             .clip(MaterialTheme.shapes.small)
             .background(if (accent) colors.inset else colors.card)
@@ -850,7 +840,10 @@ private fun PresetChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (accent) colors.accent else colors.textPrimary
+            color = if (accent) colors.accent else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
+
