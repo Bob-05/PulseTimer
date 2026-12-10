@@ -13,6 +13,15 @@ import com.pulsetimer.R
 val LogoWidth: Dp = 158.dp
 val LogoHeight: Dp = 46.dp
 
+/**
+ * Логотип в шапке экрана — на 30% меньше макетного (~110.6×32.2).
+ *
+ * Пропорции ассета сохраняются: обе стороны умножаются на один коэффициент.
+ * Высота шапки при этом не меняется, поэтому марка не спорит с кнопками 48.
+ */
+val HeaderLogoWidth: Dp = LogoWidth * 0.7f
+val HeaderLogoHeight: Dp = LogoHeight * 0.7f
+
 /** Высота шапки главного экрана без системных инсетов. */
 val HeaderHeight: Dp = 80.dp
 
@@ -29,8 +38,8 @@ val HeaderSidePadding: Dp = 24.dp
 data class LogoSlot(
     val left: Dp,
     val top: Dp,
-    val width: Dp = LogoWidth,
-    val height: Dp = LogoHeight
+    val width: Dp = HeaderLogoWidth,
+    val height: Dp = HeaderLogoHeight
 )
 
 /**
@@ -42,7 +51,7 @@ data class LogoSlot(
  */
 fun headerLogoSlot(statusBarTop: Dp, centeredInHeader: Boolean): LogoSlot {
     val centeredOffset = if (centeredInHeader) {
-        (HeaderHeight - HeaderTopPadding - LogoHeight) / 2
+        (HeaderHeight - HeaderTopPadding - HeaderLogoHeight) / 2
     } else {
         0.dp
     }
@@ -57,7 +66,8 @@ fun headerLogoSlot(statusBarTop: Dp, centeredInHeader: Boolean): LogoSlot {
  *
  * Живёт в компонентах, а не в экране: логотип стоит на главном экране,
  * в настройках, согласии с документами и в документе. Размер на входе в
- * приложение крупнее, поэтому ширина и высота — параметры.
+ * приложение крупнее, поэтому ширина и высота — параметры. Шапки экранов
+ * передают [HeaderLogoWidth] и [HeaderLogoHeight].
  */
 @Composable
 fun PulseTimerLogo(

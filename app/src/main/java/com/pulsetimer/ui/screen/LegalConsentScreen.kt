@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.pulsetimer.ui.component.HeaderLogoHeight
+import com.pulsetimer.ui.component.HeaderLogoWidth
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.PulseTimerLogo
 import com.pulsetimer.ui.theme.pulseColors
@@ -57,7 +59,10 @@ fun LegalConsentScreen(
                 .padding(start = 24.dp, end = 24.dp, top = 32.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PulseTimerLogo()
+            PulseTimerLogo(
+                width = HeaderLogoWidth,
+                height = HeaderLogoHeight
+            )
         }
 
         Column(

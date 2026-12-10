@@ -131,7 +131,7 @@ app/src/main/java/com/pulsetimer/
 │   │   ├── IntervalSettingsSheet.kt     # Настройки интервала (вложены в «Интервалы»)
 │   │   ├── IntervalsSheet.kt            # Модалка «Интервалы» с drag-and-drop
 │   │   ├── PulseComponents.kt           # Кнопки, секции, строки, поля, диалог, KPI
-│   │   ├── PulseTimerLogo.kt            # Логотип 158×46
+│   │   ├── PulseTimerLogo.kt            # Логотип: макет 158×46, в шапке ~111×32
 │   │   ├── PulseTimerModal.kt           # Каркас bottom sheet: ручка, футер, back
 │   │   ├── SessionDetailSheet.kt        # Лист деталей тренировки из истории
 │   │   ├── SignalPreviewPlayer.kt       # Превью сигналов в настройках

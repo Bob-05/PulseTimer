@@ -71,6 +71,8 @@ import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.service.TimerService
+import com.pulsetimer.ui.component.HeaderLogoHeight
+import com.pulsetimer.ui.component.HeaderLogoWidth
 import com.pulsetimer.ui.component.IntervalSettingsSheet
 import com.pulsetimer.ui.component.IntervalsSheet
 import com.pulsetimer.ui.component.PulseDialog
@@ -696,7 +698,7 @@ private fun WorkoutSettingsTemplateHost(
 }
 
 /**
- * Шапка: логотип 158×46 слева, «+» и шестерёнка 48×48 справа.
+ * Шапка: логотип ~111×32 слева, «+» и шестерёнка 48×48 справа.
  * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.
  */
 @Composable
@@ -714,7 +716,10 @@ private fun MainHeader(
                 .padding(start = 24.dp, end = 24.dp, top = 32.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PulseTimerLogo()
+            PulseTimerLogo(
+                width = HeaderLogoWidth,
+                height = HeaderLogoHeight
+            )
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HeaderAction(

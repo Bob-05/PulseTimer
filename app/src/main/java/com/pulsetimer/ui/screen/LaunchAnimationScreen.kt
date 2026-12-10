@@ -46,9 +46,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.pulsetimer.R
-import com.pulsetimer.ui.component.LogoHeight
 import com.pulsetimer.ui.component.LogoSlot
-import com.pulsetimer.ui.component.LogoWidth
 import com.pulsetimer.ui.theme.pulseColors
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -58,7 +56,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
- * Марка на входе крупнее шапочной: 220 против 158 по макету. Высота повторяет
+ * Марка на входе крупнее шапочной: 220 против ~111 в шапке. Высота повторяет
  * пропорции ассета `pulsetimer_logo` (viewBox 161×47).
  */
 private val LaunchMarkWidth = 220.dp
@@ -95,7 +93,7 @@ private const val READY_WAIT_MILLIS = 200L
  *
  * Марка — единственный элемент, который постоянно масштабируется. Вектор в
  * каждом кадре перерисовывается путями (слово — девять глифов), поэтому один
- * раз растеризуем его с запасом: при посадке 220→158 dp уменьшение идёт из
+ * раз растеризуем его с запасом: при посадке 220→111 dp уменьшение идёт из
  * двойного разрешения, и сглаживание не отличается от настоящего вектора.
  */
 private const val MARK_RASTER_SCALE = 2
@@ -243,17 +241,17 @@ fun LaunchAnimationScreen(
         val endScale = if (target == null) {
             1f
         } else {
-            with(density) { LogoWidth.toPx() } / markWidthPx
+            with(density) { target.width.toPx() } / markWidthPx
         }
         val endCenterX = if (target == null) {
             screenWidth / 2f
         } else {
-            with(density) { target.left.toPx() + LogoWidth.toPx() / 2f }
+            with(density) { target.left.toPx() + target.width.toPx() / 2f }
         }
         val endCenterY = if (target == null) {
             screenHeight / 2f
         } else {
-            with(density) { target.top.toPx() + LogoHeight.toPx() / 2f }
+            with(density) { target.top.toPx() + target.height.toPx() / 2f }
         }
 
         // Пелена того же цвета, что фон экрана: под ней уже нарисован контент,
@@ -377,7 +375,7 @@ private fun DrawScope.drawPulseWave(
  * Растр марки: ассет отрисовывается в bitmap один раз за композицию.
  *
  * `painterResource` на vector xml даёт `VectorPainter`: каждый кадр он заново
- * строит пути слова и градиент. Марка на входе ещё и масштабируется 220→158,
+ * строит пути слова и градиент. Марка на входе ещё и масштабируется 220→111,
  * то есть перерисовывается на каждом кадре посадки. Растр снимает эту работу с
  * главного потока и избавляет от отдельного слоя под alpha.
  */
