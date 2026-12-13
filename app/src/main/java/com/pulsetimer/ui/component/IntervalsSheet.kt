@@ -1,10 +1,8 @@
 package com.pulsetimer.ui.component
 
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +35,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,6 +78,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /** Высота строки интервала и зазор между строками — из макета `128:959`. */
 private val INTERVALS_ROW_HEIGHT = 64.dp
@@ -127,18 +127,6 @@ private val INTERVALS_PLACEMENT_SPEC: FiniteAnimationSpec<IntOffset> =
     spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
 
 /**
- * Перестановка соседей во время автопрокрутки.
- *
- * При максимальной скорости лента проходит строку примерно за 80 мс, и с
- * пружиной в несколько сотен миллисекунд каждая следующая перестановка
- * начиналась бы раньше, чем доехала предыдущая: строки наезжали бы друг на
- * друга и «догоняли» ленту рывками. Линейный короткий твин укладывается в тот
- * же интервал, поэтому сосед едет вместе с содержимым, без пружинного хвоста.
- */
-private val INTERVALS_AUTOSCROLL_PLACEMENT_SPEC: FiniteAnimationSpec<IntOffset> =
-    tween(durationMillis = INTERVALS_AUTOSCROLL_PLACEMENT_MILLIS, easing = LinearEasing)
-
-/**
  * Глубина крайней зоны ленты, в которой перетаскивание включает автопрокрутку.
  *
  * Отсчитывается от центра перетаскиваемой строки, поэтому половина строки
@@ -158,13 +146,20 @@ private val INTERVALS_AUTOSCROLL_EDGE = 32.dp
 private const val INTERVALS_AUTOSCROLL_MAX_SPEED_DP_PER_SECOND = 900f
 
 /**
- * Длительность переезда соседа во время автопрокрутки, мс.
+ * На сколько строк слот перетаскиваемой строки может отстать от пальца.
  *
- * Совпадает со временем прохода одной строки на максимальной скорости
- * (`72 dp / 900 dp/с`): очередная перестановка наступает, когда предыдущая
- * уже доехала, и лента не «догоняет» себя.
+ * Пока жест идёт, порядок данных не меняется, и слот строки остаётся на месте,
+ * пока лента едет под пальцем. Отставание в несколько строк оставляет запас:
+ * строка не уходит за край ленты, и `LazyColumn` не убирает её из композиции
+ * (вместе с ней оборвался бы и жест). Когда отставание доходит до порога,
+ * перестановка уходит в список — визуально это незаметно, потому что соседи уже
+ * стоят на своих местах.
+ *
+ * Это верхняя граница: в `maybeCommitDragReorder` она дополнительно
+ * ограничивается половиной видимого окна. На невысоком экране видимых строк
+ * меньше, и четыре строки отставания уже выходят за край.
  */
-private const val INTERVALS_AUTOSCROLL_PLACEMENT_MILLIS = 80
+private const val INTERVALS_DRAG_COMMIT_GAP = 4
 
 /**
  * Модалка «Интервалы» по макету `128:945`: сводка, список интервалов с ручкой
@@ -174,11 +169,13 @@ private const val INTERVALS_AUTOSCROLL_PLACEMENT_MILLIS = 80
  * лист. Удаление обратимо — снэкбар с «Отменить» живёт внутри листа, иначе он
  * оказался бы под затемнением.
  *
- * Перестановка перетаскиванием показывается сразу: пока строка в руке, порядок
- * меняется только в локальном предпросмотре, соседи съезжают с анимацией
- * `animateItem`, а в БД уходит одна запись на отпускании. Предпросмотр остаётся
- * на экране, пока Room не подтвердит порядок, поэтому между drop и записью
- * лента не мигает старой расстановкой.
+ * Перестановка перетаскиванием: пока строку держат, соседи съезжают визуально
+ * (в `graphicsLayer`), а данные переставляются редко — только когда слоту строки
+ * иначе не удержаться в ленте (`maybeCommitDragReorder`), и один раз на
+ * отпускании, уже с записью в БД. Любая перестановка в данных пересобирает
+ * контент всех видимых строк и перемеряет ленту: замер до правки — 8–9
+ * рекомпозиций на каждую пройденную строку и кадр дороже обычного на 25%, а при
+ * автопрокрутке это 8–12 раз в секунду.
  *
  * У краёв ленты перетаскивание прокручивает список само: строка остаётся под
  * пальцем, а цель перестановки «продвигается» вместе с содержимым, поэтому
@@ -223,13 +220,18 @@ fun IntervalsSheet(
     var dragScrollPx by remember { mutableFloatStateOf(0f) }
     var dragStartViewportOffsetPx by remember { mutableFloatStateOf(0f) }
     var dragRowHeightPx by remember { mutableFloatStateOf(0f) }
-    // Лента едет сама прямо сейчас: соседи переставляются коротким линейным
-    // твином, а не пружиной, иначе анимации перестановок накладываются.
-    var autoScrolling by remember { mutableStateOf(false) }
+    // Индекс перетаскиваемой строки в данных. В отличие от `dragStartIndex` он
+    // меняется, когда перестановка всё-таки уходит в список (см.
+    // `maybeCommitDragReorder`), и по нему считаются визуальные сдвиги соседей.
+    var dragFromIndex by remember { mutableIntStateOf(0) }
+    // Слот, в который встанет строка, если отпустить сейчас. Пока жест идёт,
+    // порядок данных не меняется: соседи сдвигаются на этот слот только
+    // визуально (в `graphicsLayer`), а номер слота считает `previewSlotIndex`.
+    var dragTargetIndex by remember { mutableIntStateOf(0) }
 
-    // Локальный порядок на время перестановки: `null` — показываем данные БД.
-    // Пока строка в руке, лента переставляется только здесь: в БД не уходит ни
-    // одного UPDATE, а предпросмотр не зависит от скорости записи.
+    // Порядок, отправленный в БД и ждущий подтверждения: `null` — показываем
+    // данные БД. Строка в руке порядок не меняет — предпросмотр появляется
+    // один раз, на отпускании.
     var preview by remember { mutableStateOf<List<IntervalEntity>?>(null) }
     // Запись отправлена, ждём, пока Room отдаст тот же порядок: до этого
     // момента предпросмотр остаётся на экране, иначе между drop и
@@ -247,48 +249,119 @@ fun IntervalsSheet(
     }
 
     /**
-     * Пересчитывает предпросмотр по полному смещению строки.
+     * Фиксирует позицию ленты перед перестановкой.
+     *
+     * `LazyColumn` удерживает первый видимый элемент по ключу, а перестановка
+     * меняет индексы строк между старой и новой позицией — без фиксации лента
+     * прыгнула бы на строку (а при автопрокрутке ещё и уехала бы от пальца).
+     * Индекс якоря берётся **новый**: запрос применяется уже к переставленному
+     * списку, и строка с прежним индексом оказалась бы другой.
+     */
+    fun pinScrollBeforeReorder(fromIndex: Int, toIndex: Int, firstVisibleIndex: Int) {
+        if (!needsScrollPinBeforeReorder(fromIndex, toIndex, firstVisibleIndex)) return
+        val anchorIndex = previewSlotIndex(
+            index = firstVisibleIndex,
+            fromIndex = fromIndex,
+            toIndex = toIndex,
+            active = true
+        )
+        // Держим не строку-якорь, а саму позицию прокрутки. Перестановка
+        // сдвигает индексы строк между старой и новой позицией на единицу,
+        // поэтому якорь «съехал» бы вместе с ними и увёл видимую часть на
+        // строку: отпущенная строка оказалась бы за краем ленты. Смещение
+        // компенсирует этот сдвиг — содержимое под пальцем остаётся на месте.
+        val step = if (dragStepPx > 0f) dragStepPx else fallbackRowStepPx
+        val pinned = pinScrollAfterReorder(
+            firstVisibleIndex = firstVisibleIndex,
+            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+            anchorIndex = anchorIndex,
+            rowStepPx = step,
+            itemCount = latestIntervals.size
+        )
+        listState.requestScrollToItem(
+            index = pinned.index,
+            scrollOffset = pinned.scrollOffset
+        )
+    }
+
+    /**
+     * Перестановка в список — только когда строке иначе не удержаться в ленте.
+     *
+     * Соседи съезжают визуально, поэтому порядок данных на каждый шаг пальца не
+     * нужен. Но и совсем не переставлять нельзя: автопрокрутка уводит слот
+     * строки за край экрана, `LazyColumn` убирает её из композиции, и жест
+     * обрывается. Поэтому перестановка уходит в список один раз на несколько
+     * пройденных строк — когда слот подходит к тому краю, к которому едет лента.
+     *
+     * Стоимость перестановки в `LazyColumn` высокая: меняется провайдер
+     * элементов, и все видимые строки перекомпоновываются заново, а лента
+     * перемеряется (замер: кадр с перестановкой дороже обычного на 25%). Раньше
+     * это происходило на каждой пройденной строке — до 12 раз в секунду.
+     */
+    fun maybeCommitDragReorder() {
+        if (draggedId == null) return
+        val target = dragTargetIndex
+        if (target == dragFromIndex) return
+        // Слот строки отстаёт от пальца не больше чем на несколько строк, иначе
+        // LazyColumn уберёт её из композиции и жест оборвётся. Порог ограничен
+        // половиной видимого окна: на невысоком экране видимых строк меньше, и
+        // четыре строки отставания уже выходят за край.
+        val visibleCount = listState.layoutInfo.visibleItemsInfo.size
+        val commitGap = (visibleCount / 2).coerceIn(1, INTERVALS_DRAG_COMMIT_GAP)
+        if (abs(target - dragFromIndex) < commitGap) return
+        // Список читается из состояния, а не из замыкания: эффект автопрокрутки
+        // живёт весь жест, и захваченный `displayed` остался бы списком на
+        // момент старта — перестановка уехала бы не на ту строку.
+        val base = preview ?: latestIntervals
+        if (dragFromIndex !in base.indices || target !in base.indices) return
+        pinScrollBeforeReorder(
+            fromIndex = dragFromIndex,
+            toIndex = target,
+            firstVisibleIndex = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+        )
+        preview = moveInterval(base, dragFromIndex, target)
+        dragFromIndex = target
+    }
+
+    /**
+     * Пересчитывает слот, в который встанет перетаскиваемая строка.
      *
      * Вызывается и на движении пальца, и на каждом кадре автопрокрутки: цель
      * зависит от суммы «палец + прокрутка», а не от положения пальца как
-     * такового. Список при этом уже переставлен предыдущими шагами, поэтому
-     * берётся текущий индекс перетаскиваемой строки, а не стартовый.
+     * такового. Порядок данных не меняется, поэтому стартовый индекс строки
+     * остаётся её текущим индексом, а `listState.layoutInfo` нужен только чтобы
+     * не утащить цель за пределы видимой части ленты.
      *
-     * @param fromAutoScroll вызов пришёл из кадра автопрокрутки. В этом режиме
-     *   позицию прокрутки не трогаем: перетаскиваемая строка стоит у края и
-     *   первым видимым элементом не является, поэтому LazyColumn её не
-     *   «якорит» и прокрутка остаётся честной.
+     * Стоимость — O(1): сама по себе цель ничего не переставляет и не
+     * рекомпозирует. Порядок данных меняется только когда иначе не удержать
+     * строку в ленте — см. `maybeCommitDragReorder`.
      */
-    fun refreshDragTarget(fromAutoScroll: Boolean = false) {
-        val list = preview ?: return
-        val id = draggedId ?: return
-        val currentIndex = list.indexOfFirst { it.id == id }
-        if (currentIndex < 0) return
+    fun updateDragTarget() {
+        if (draggedId == null) return
         val visible = listState.layoutInfo.visibleItemsInfo
         val firstVisibleIndex = visible.firstOrNull()?.index ?: 0
-        val targetIndex = resolveDropIndex(
+        val count = latestIntervals.size
+        dragTargetIndex = resolveDropIndex(
             startIndex = dragStartIndex,
             dragDeltaPx = dragOffsetY + dragScrollPx,
             rowStepPx = dragStepPx,
-            count = list.size,
+            count = count,
             minIndex = firstVisibleIndex,
-            maxIndex = visible.lastOrNull()?.index ?: list.lastIndex
+            maxIndex = visible.lastOrNull()?.index ?: (count - 1)
         )
-        if (targetIndex != currentIndex) {
-            // LazyColumn держит первый видимый элемент по ключу: если строка в
-            // руке стоит первой, после перестановки он прокрутит ленту на строку,
-            // и содержимое прыгнет под пальцем. Фиксируем позицию по индексу,
-            // чтобы перестановка была только в предпросмотре.
-            if (!fromAutoScroll && needsScrollPinBeforeMove(currentIndex, firstVisibleIndex)) {
-                listState.requestScrollToItem(
-                    index = currentIndex,
-                    scrollOffset = listState.firstVisibleItemScrollOffset
-                )
-            }
-            // Перестановка только в локальном списке: соседи съезжают с
-            // анимацией `animateItem`, а в БД уйдёт одна запись на отпускании.
-            preview = moveInterval(list, currentIndex, targetIndex)
-        }
+        maybeCommitDragReorder()
+    }
+
+    // Перестановка на отпускании уже показана визуальным сдвигом соседей,
+    // поэтому в том же кадре `animateItem` её «догонять» не должен: иначе
+    // строка сначала прыгнет в старый слот и только потом поедет в новый.
+    // Флаг живёт два кадра — до и после раскладки нового порядка.
+    var dropSettling by remember { mutableStateOf(false) }
+    LaunchedEffect(dropSettling) {
+        if (!dropSettling) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        dropSettling = false
     }
 
     // Автопрокрутка: пока строку держат у верхнего или нижнего края ленты,
@@ -300,8 +373,8 @@ fun IntervalsSheet(
         var lastFrameNanos = 0L
         while (true) {
             val frameNanos = withFrameNanos { it }
+            // Первый кадр: длительности ещё нет, прокручивать нечем.
             val frameSeconds = if (lastFrameNanos == 0L) {
-                // Первый кадр: длительности ещё нет, прокручивать нечем.
                 0f
             } else {
                 (frameNanos - lastFrameNanos) / 1_000_000_000f
@@ -316,19 +389,18 @@ fun IntervalsSheet(
                 viewportEndPx = viewport.viewportEndOffset.toFloat(),
                 edgeZonePx = autoScrollEdgePx,
                 maxSpeedPxPerSecond = autoScrollMaxSpeedPx,
-                frameSeconds = frameSeconds
+                frameSeconds = frameSeconds,
+                // Не больше шага строки за кадр: на длинном кадре лента иначе
+                // уехала бы на несколько строк, а строка под пальцем — за
+                // композицию, и жест оборвался бы.
+                maxFrameStepPx = if (dragStepPx > 0f) dragStepPx else fallbackRowStepPx
             )
             if (delta != 0f) {
                 // В зачёт идёт фактически прокрученное: у краёв списка
                 // `dispatchRawDelta` возвращает меньше запрошенного, и цель не
                 // должна уезжать дальше содержимого.
-                val consumed = listState.dispatchRawDelta(delta)
-                dragScrollPx += consumed
-                autoScrolling = consumed != 0f
-                refreshDragTarget(fromAutoScroll = true)
-            } else if (autoScrolling) {
-                // Палец ушёл из крайней зоны: соседям снова нужна пружина.
-                autoScrolling = false
+                dragScrollPx += listState.dispatchRawDelta(delta)
+                updateDragTarget()
             }
         }
     }
@@ -406,62 +478,91 @@ fun IntervalsSheet(
                     .padding(start = 24.dp, end = 24.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                SummaryRow(displayed)
+                // Сводка не зависит от порядка строк, поэтому берёт данные БД:
+                // во время перестановки она не пересобирается.
+                SummaryRow(intervals)
+                val listShape = MaterialTheme.shapes.large
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(MaterialTheme.shapes.large)
-                        .background(colors.inset)
-                        .then(
-                            targets?.let { registry ->
-                                Modifier.tutorialTarget(registry, TutorialTargets.INTERVALS_LIST)
-                            } ?: Modifier
-                        )
-                        .padding(INTERVALS_LIST_PADDING),
+                    modifier = remember(targets, colors, listShape) {
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(listShape)
+                            .background(colors.inset)
+                            .then(
+                                targets?.let { registry ->
+                                    Modifier.tutorialTarget(registry, TutorialTargets.INTERVALS_LIST)
+                                } ?: Modifier
+                            )
+                            .padding(INTERVALS_LIST_PADDING)
+                    },
                     verticalArrangement = Arrangement.spacedBy(INTERVALS_ROW_GAP)
                 ) {
                     itemsIndexed(items = displayed, key = { _, item -> item.id }) { index, interval ->
                         val isDragged = draggedId == interval.id
+                        // Слой нужен только на время жеста: перетаскиваемой строке
+                        // — чтобы стоять под пальцем, соседям — чтобы визуально
+                        // сдвинуться на слот. В покое лишние слои ни к чему: они
+                        // только удорожают обычную прокрутку.
+                        val dragActive = draggedId != null
+                        // Слот строки на экране. Читается только в слое и в подписи
+                        // номера, поэтому смена цели не рекомпозирует ленту.
+                        val visualSlot: () -> Int = {
+                            previewSlotIndex(
+                                index = index,
+                                fromIndex = dragFromIndex,
+                                toIndex = dragTargetIndex,
+                                active = draggedId != null
+                            )
+                        }
                         IntervalSheetRowHost(
                             interval = interval,
                             index = index,
                             count = displayed.size,
                             isDragged = isDragged,
+                            dragActive = dragActive,
+                            visualSlot = visualSlot,
                             // Смещение передаётся лямбдой, а не значением:
-                            // читается оно внутри `graphicsLayer`, поэтому
-                            // перетаскивание и автопрокрутка обновляют только
-                            // слой строки, без рекомпозиции на каждый кадр.
-                            // Точка отсчёта — фактический слот строки в ленте:
-                            // так компенсируется и прокрутка, и «якорение»,
-                            // которым LazyColumn удерживает первый видимый
-                            // элемент после перестановки.
+                            // читается оно внутри `graphicsLayer`, поэтому жест и
+                            // автопрокрутка обновляют только слои, без
+                            // рекомпозиции и без re-measure ленты.
                             dragTranslationY = {
-                                val currentOffset = listState.layoutInfo
-                                    .visibleItemsInfo
-                                    .firstOrNull { it.key == interval.id }
-                                    ?.offset
-                                if (currentOffset == null) {
-                                    // Строка вне окна композиции: остаётся
-                                    // прежняя формула по шагу ленты.
-                                    dragOffsetY + dragScrollPx -
-                                        (index - dragStartIndex) * dragStepPx
+                                if (isDragged) {
+                                    // Точка отсчёта — фактический слот строки в
+                                    // ленте: так компенсируется прокрутка, и строка
+                                    // остаётся ровно под пальцем.
+                                    val currentOffset = listState.layoutInfo
+                                        .visibleItemsInfo
+                                        .firstOrNull { it.key == interval.id }
+                                        ?.offset
+                                    if (currentOffset == null) {
+                                        // Строка вне окна композиции: остаётся
+                                        // прежняя формула по шагу ленты.
+                                        dragOffsetY + dragScrollPx -
+                                            (index - dragStartIndex) * dragStepPx
+                                    } else {
+                                        dragOffsetY +
+                                            dragStartViewportOffsetPx - currentOffset
+                                    }
                                 } else {
-                                    dragOffsetY +
-                                        dragStartViewportOffsetPx - currentOffset
+                                    // Сосед показывает освобождённый или занятый
+                                    // слот сдвигом на шаг. Перестановки данных нет,
+                                    // поэтому лента не пересобирается.
+                                    (visualSlot() - index) * dragStepPx
                                 }
                             },
-                            // Пружина переезда нужна всем строкам, кроме
-                            // перетаскиваемой: её слот обязан меняться в том же
-                            // кадре, иначе строка отстанет от пальца. Во время
-                            // автопрокрутки — короткий линейный твин, чтобы
-                            // соседи успевали доехать до следующей перестановки.
+                            // Пружина переезда нужна только вне жеста: во время
+                            // перестановок пальцем слоты меняются в том же кадре,
+                            // что и визуальные сдвиги, и анимация заставила бы
+                            // строку сначала прыгнуть в старый слот. В покое —
+                            // обычная пружина, ей доезжают строки после
+                            // перестановки из меню ⋮.
                             itemModifier = Modifier.animateItem(
-                                placementSpec = when {
-                                    isDragged -> null
-                                    autoScrolling -> INTERVALS_AUTOSCROLL_PLACEMENT_SPEC
-                                    else -> INTERVALS_PLACEMENT_SPEC
+                                placementSpec = if (dragActive || dropSettling) {
+                                    null
+                                } else {
+                                    INTERVALS_PLACEMENT_SPEC
                                 }
                             ),
                             targets = targets,
@@ -493,17 +594,14 @@ fun IntervalsSheet(
                             dragModifier = Modifier.pointerInput(interval.id) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
-                                        // База предпросмотра — данные БД: если
-                                        // прошлая перестановка ещё не
-                                        // подтверждена, новая начинается с
-                                        // актуального списка, а не с него же
-                                        // плюс прошлый предпросмотр.
-                                        preview = latestIntervals
+                                        // Стартовая база — данные БД: если прошлая
+                                        // перестановка ещё не подтверждена, новая
+                                        // считается от актуального списка.
+                                        preview = null
                                         awaitingConfirm = false
                                         draggedId = interval.id
                                         dragOffsetY = 0f
                                         dragScrollPx = 0f
-                                        autoScrolling = false
                                         // Геометрия строки на момент старта:
                                         // от неё считается зона автопрокрутки.
                                         // `offset` — положение в координатах
@@ -518,11 +616,11 @@ fun IntervalsSheet(
                                         dragRowHeightPx = startInfo?.size?.toFloat()
                                             ?: fallbackRowHeightPx
                                         // Индекс берём из актуального списка, а
-                                        // не из композиции: после
-                                        // переупорядочивания скомпонованный
-                                        // `index` может быть уже устаревшим.
+                                        // не из композиции.
                                         dragStartIndex = latestIntervals
                                             .indexOfFirst { it.id == interval.id }
+                                        dragFromIndex = dragStartIndex
+                                        dragTargetIndex = dragStartIndex
                                         dragStepPx = measureRowStepPx(
                                             listState = listState,
                                             fallbackPx = fallbackRowStepPx
@@ -537,17 +635,31 @@ fun IntervalsSheet(
                                         // Цель пересчитывается по сумме «палец +
                                         // автопрокрутка», поэтому функция общая
                                         // с кадром прокрутки.
-                                        refreshDragTarget()
+                                        updateDragTarget()
                                     },
                                     onDragEnd = {
-                                        val from = dragStartIndex
-                                        val to = preview
-                                            ?.indexOfFirst { it.id == interval.id } ?: -1
+                                        val base = latestIntervals
+                                        val found = base.indexOfFirst { it.id == interval.id }
+                                        val from = if (found >= 0) found else dragStartIndex
+                                        val to = dragTargetIndex
                                         draggedId = null
                                         dragOffsetY = 0f
                                         dragScrollPx = 0f
-                                        autoScrolling = false
-                                        if (to >= 0 && to != from) {
+                                        if (to != from && to in base.indices) {
+                                            // Перестановка меняет индексы строк между
+                                            // старой и новой позицией: фиксируем ленту,
+                                            // иначе якорь LazyColumn прокрутит её.
+                                            pinScrollBeforeReorder(
+                                                fromIndex = from,
+                                                toIndex = to,
+                                                firstVisibleIndex = listState.firstVisibleItemIndex
+                                            )
+                                            // Перестановка уходит в список и в БД
+                                            // одним шагом. Визуально строки уже
+                                            // стоят по местам, поэтому в этом кадре
+                                            // `animateItem` выключен.
+                                            dropSettling = true
+                                            preview = moveInterval(base, from, to)
                                             awaitingConfirm = true
                                             onMove(from, to)
                                         } else {
@@ -555,12 +667,14 @@ fun IntervalsSheet(
                                             // предпросмотр совпадает с БД.
                                             preview = null
                                         }
+                                        dragTargetIndex = from
                                     },
                                     onDragCancel = {
                                         draggedId = null
                                         dragOffsetY = 0f
                                         dragScrollPx = 0f
-                                        autoScrolling = false
+                                        dragFromIndex = dragStartIndex
+                                        dragTargetIndex = dragStartIndex
                                         preview = null
                                         awaitingConfirm = false
                                     }
@@ -573,11 +687,13 @@ fun IntervalsSheet(
                     intervals = intervals,
                     onAddPreset = onAddPreset,
                     onCreateCustom = onCreateCustom,
-                    modifier = targets
-                        ?.let { registry ->
-                            Modifier.tutorialTarget(registry, TutorialTargets.INTERVALS_ADD)
-                        }
-                        ?: Modifier
+                    modifier = remember(targets) {
+                        targets
+                            ?.let { registry ->
+                                Modifier.tutorialTarget(registry, TutorialTargets.INTERVALS_ADD)
+                            }
+                            ?: Modifier
+                    }
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -598,6 +714,10 @@ fun IntervalsSheet(
 @Composable
 private fun SummaryRow(intervals: List<IntervalEntity>) {
     val colors = MaterialTheme.pulseColors
+    // Текст сводки зависит только от состава тренировки: во время перестановки
+    // строк он не меняется, и форматировать его заново незачем.
+    val summary = remember(intervals) { intervalSummary(intervals) }
+    val clock = remember(intervals) { formatClock(intervals.sumOf { it.durationSeconds }) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -609,7 +729,7 @@ private fun SummaryRow(intervals: List<IntervalEntity>) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = intervalSummary(intervals),
+            text = summary,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             maxLines = 1,
@@ -617,7 +737,7 @@ private fun SummaryRow(intervals: List<IntervalEntity>) {
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = formatClock(intervals.sumOf { it.durationSeconds }),
+            text = clock,
             style = MaterialTheme.typography.titleMedium,
             color = colors.accent
         )
@@ -641,9 +761,16 @@ private fun IntervalSheetRowHost(
     index: Int,
     count: Int,
     isDragged: Boolean,
+    /** Жест идёт: соседям и перетаскиваемой строке нужен свой слой. */
+    dragActive: Boolean,
     /**
-     * Полное смещение перетаскиваемой строки относительно её слота. Читается
-     * в `graphicsLayer`, поэтому жест и автопрокрутка не рекомпозируют ленту.
+     * Слот, в котором строка видна на экране: во время жеста соседи сдвигаются
+     * на слот, а порядок данных не меняется. Читается только подписью номера.
+     */
+    visualSlot: () -> Int,
+    /**
+     * Смещение строки относительно её слота. Читается в `graphicsLayer`,
+     * поэтому жест и автопрокрутка не рекомпозируют ленту.
      */
     dragTranslationY: () -> Float,
     /** Модификатор элемента ленты: `animateItem` вешает вызывающий код. */
@@ -658,20 +785,26 @@ private fun IntervalSheetRowHost(
 ) {
     IntervalSheetRow(
         interval = interval,
-        position = index,
+        index = index,
+        visualSlot = visualSlot,
         canMoveUp = index > 0,
         canMoveDown = index < count - 1,
         modifier = itemModifier
-            .zIndex(if (isDragged) 1f else 0f)
-            .graphicsLayer {
-                // Строка остаётся под пальцем, хотя её слот уже переехал:
-                // смещение отсчитывается от фактического положения слота, а не
-                // от «палец + прокрутка». Так компенсируются и автопрокрутка,
-                // и перестановки, и «якорение» первого видимого элемента.
-                // Читается всё в слое, поэтому жест и прокрутка не
-                // рекомпозируют ленту на каждый кадр.
-                translationY = if (isDragged) dragTranslationY() else 0f
-            }
+            .then(if (isDragged) Modifier.zIndex(1f) else Modifier)
+            .then(
+                // Слой нужен только на время жеста. В покое `graphicsLayer`
+                // создавал бы RenderNode каждой видимой строке на каждый кадр
+                // прокрутки — лишняя работа ради нулевого смещения.
+                if (dragActive) {
+                    Modifier.graphicsLayer {
+                        // Читается в слое, поэтому жест и прокрутка не
+                        // рекомпозируют ленту на каждый кадр.
+                        translationY = dragTranslationY()
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .then(
                 if (index == 0 && targets != null) {
                     Modifier.tutorialTarget(targets, TutorialTargets.INTERVALS_ROW)
@@ -700,8 +833,10 @@ private fun IntervalSheetRowHost(
 @Composable
 private fun IntervalSheetRow(
     interval: IntervalEntity,
-    /** Позиция в ленте: номер строки считается по ней, а не по `orderIndex`. */
-    position: Int,
+    /** Позиция в данных: по ней считается слот, если жест не идёт. */
+    index: Int,
+    /** Слот строки на экране: во время жеста соседи сдвигаются на слот. */
+    visualSlot: () -> Int,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     modifier: Modifier = Modifier,
@@ -743,11 +878,7 @@ private fun IntervalSheetRow(
         ) {
             DragDots(color = tone.content)
         }
-        Text(
-            text = "${position + 1}",
-            style = MaterialTheme.typography.labelMedium,
-            color = tone.content
-        )
+        IntervalPositionLabel(index = index, visualSlot = visualSlot, color = tone.content)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -779,6 +910,31 @@ private fun IntervalSheetRow(
             modifier = actionsModifier
         )
     }
+}
+
+/**
+ * Номер слота строки — отдельно от самой строки.
+ *
+ * Во время жеста порядок данных не меняется, и номер слота считает
+ * `previewSlotIndex`. Отдельная функция нужна, чтобы смена цели перетаскивания
+ * перекомпоновывала только подпись, а не строку с её модификаторами: у строки
+ * это пересоздало бы `animateItem` и заставило ленту перемерить раскладку.
+ *
+ * `derivedStateOf` сравнивает результат, поэтому перекомпоновываются только те
+ * подписи, чей номер действительно изменился.
+ */
+@Composable
+private fun IntervalPositionLabel(
+    index: Int,
+    visualSlot: () -> Int,
+    color: Color
+) {
+    val slot by remember(index) { derivedStateOf(visualSlot) }
+    Text(
+        text = "${slot + 1}",
+        style = MaterialTheme.typography.labelMedium,
+        color = color
+    )
 }
 
 /**

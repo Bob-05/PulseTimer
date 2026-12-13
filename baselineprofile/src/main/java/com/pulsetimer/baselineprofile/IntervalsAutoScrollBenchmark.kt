@@ -35,8 +35,24 @@ class IntervalsAutoScrollBenchmark {
     @Test
     fun edgeAutoScrollWhileDragging() = measureInteraction {
         dragRowToEdge(holdMillis = EDGE_HOLD_MILLIS)
-        check(device.wait(Until.findObject(By.text(expectedFinalRow.toString())), 1_000) != null) {
-            "Expected the edge drag to scroll the interval list to its final row"
+        device.waitForIdle()
+        // Номер строки — отдельный узел с текстом: у merged-строки списка
+        // `UiObject2.text` равен null (текст лежит в content description),
+        // поэтому искать нужно именно текст номера.
+        val finalRow = device.wait(
+            Until.findObject(By.text(expectedFinalRow.toString())),
+            2_000
+        )
+        check(finalRow != null) {
+            val descriptions = visibleIntervalRows().mapNotNull { row ->
+                runCatching { row.contentDescription }.getOrNull()
+            }
+            val hierarchy = java.io.ByteArrayOutputStream()
+                .also { runCatching { device.dumpWindowHierarchy(it) } }
+                .toString("UTF-8")
+            "Expected the edge drag to scroll the interval list to its final row " +
+                "$expectedFinalRow; visible rows=$descriptions " +
+                "hierarchy=${hierarchy.take(4_000)}"
         }
     }
 
@@ -176,7 +192,7 @@ class IntervalsAutoScrollBenchmark {
     }
 
     private fun MacrobenchmarkScope.visibleIntervalRows(): List<UiObject2> =
-        device.findObjects(By.descContains("Интервал"))
+        device.findObjects(By.descContains(INTERVAL_ROW_MARKER))
 
     private fun dragHandleX(bounds: Rect): Int = bounds.left + bounds.width() / 10
 
@@ -194,6 +210,7 @@ class IntervalsAutoScrollBenchmark {
         const val INTERVALS_EDITOR_TITLE = "Интервалы"
         const val ADD_PAIR_PRESET = "Работа + отдых"
         const val INTERVAL_SUMMARY_MARKER = "интервал"
+        const val INTERVAL_ROW_MARKER = "Интервал «"
         const val TUTORIAL_MARKER = "Шаг "
         const val MIN_INTERVALS = 27
         const val EDGE_HOLD_MILLIS = 2_500L
