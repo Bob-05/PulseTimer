@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -72,6 +75,7 @@ import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.ui.util.buildQuickAddPresets
 import com.pulsetimer.ui.util.formatIntervalDuration
 import com.pulsetimer.ui.util.intervalSummary
+import com.pulsetimer.ui.util.isSheetContentCompact
 import com.pulsetimer.viewmodel.IntervalSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -471,7 +475,13 @@ fun IntervalsSheet(
             )
         }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // На низком листе блок добавления идёт одним прокручиваемым рядом:
+            // сетка 2×N из восьми чипов съедала всю ленту интервалов.
+            val compact = isSheetContentCompact(
+                heightDp = maxHeight.value,
+                fontScale = LocalDensity.current.fontScale
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -687,6 +697,7 @@ fun IntervalsSheet(
                     intervals = intervals,
                     onAddPreset = onAddPreset,
                     onCreateCustom = onCreateCustom,
+                    compact = compact,
                     modifier = remember(targets) {
                         targets
                             ?.let { registry ->
@@ -1054,14 +1065,16 @@ private fun DragDots(color: Color) {
  * вернуть в тренировку одним нажатием.
  *
  * «Свой интервал» — единственный чип с акцентной рамкой: он открывает форму.
- * Чипы делят ряд поровну (по два) и обрезают длинные названия многоточием:
- * пользовательское имя может быть любым, а блок не должен разъезжаться.
+ * Обычно чипы делят ряд поровну (по два) и обрезают длинные названия
+ * многоточием. На низком листе ([compact]) они идут одним рядом с
+ * горизонтальной прокруткой: сетка 2×N оставляла ленте меньше одной строки.
  */
 @Composable
 private fun AddIntervalBlock(
     intervals: List<IntervalEntity>,
     onAddPreset: (List<IntervalSpec>) -> Unit,
     onCreateCustom: () -> Unit,
+    compact: Boolean,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
@@ -1085,28 +1098,46 @@ private fun AddIntervalBlock(
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary
         )
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            chips.chunked(INTERVALS_CHIPS_PER_ROW).forEach { rowChips ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    rowChips.forEach { chip ->
-                        PresetChip(
-                            label = chip.label,
-                            accent = chip.accent,
-                            onClick = chip.onClick,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    // Неполный ряд добиваем пустым местом: иначе последний
-                    // чип растянулся бы на всю ширину и выбился из сетки.
-                    if (rowChips.size < INTERVALS_CHIPS_PER_ROW) {
-                        Spacer(Modifier.weight(1f))
+        if (compact) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                chips.forEach { chip ->
+                    PresetChip(
+                        label = chip.label,
+                        accent = chip.accent,
+                        onClick = chip.onClick
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                chips.chunked(INTERVALS_CHIPS_PER_ROW).forEach { rowChips ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        rowChips.forEach { chip ->
+                            PresetChip(
+                                label = chip.label,
+                                accent = chip.accent,
+                                onClick = chip.onClick,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        // Неполный ряд добиваем пустым местом: иначе последний
+                        // чип растянулся бы на всю ширину и выбился из сетки.
+                        if (rowChips.size < INTERVALS_CHIPS_PER_ROW) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }

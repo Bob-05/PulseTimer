@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -123,6 +126,12 @@ fun PulseTextButton(
         )
     }
 }
+
+/** Предел высоты диалога: дальше текст прокручивается, а действия стоят. */
+private val DIALOG_MAX_HEIGHT = 560.dp
+
+/** Доля высоты окна, которую диалог может занять (ландшафт, низкий экран). */
+private const val DIALOG_MAX_HEIGHT_FRACTION = 0.9f
 
 /**
  * Сегментированный выбор: трек с отступом 4 dp, активный сегмент — заливка.
@@ -275,6 +284,10 @@ fun PulseTextField(
 /**
  * Диалог: 420 dp, радиус 24, padding 24, заголовок 20 Bold, текст 14 Light,
  * действия справа, кнопка 44 dp. Разрушающее действие красится berry.
+ *
+ * Высота ограничена, текст прокручивается, действия остаются внизу: в
+ * ландшафте и при крупном системном шрифте сообщение не выдавливает кнопки
+ * за пределы экрана.
  */
 @Composable
 fun PulseDialog(
@@ -296,25 +309,38 @@ fun PulseDialog(
     confirmContent: Color? = null
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
+        // В ландшафте окно ниже 560 dp: предел высоты — доля экрана, иначе
+        // диалог обрезался бы вместе с кнопками.
+        val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp *
+            DIALOG_MAX_HEIGHT_FRACTION).coerceAtMost(DIALOG_MAX_HEIGHT)
         Column(
             modifier = modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
+                .heightIn(max = maxDialogHeight)
                 .clip(MaterialTheme.shapes.extraLarge)
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

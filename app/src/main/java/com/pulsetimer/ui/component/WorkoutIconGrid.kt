@@ -5,8 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -24,22 +26,25 @@ import com.pulsetimer.ui.theme.familyContainer
 import com.pulsetimer.ui.theme.familyOnContainer
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.workoutIconLabel
+import com.pulsetimer.ui.util.ICON_TILE_DP
+import com.pulsetimer.ui.util.ICON_TILE_GAP_DP
+import com.pulsetimer.ui.util.iconTilesPerRow
 
 /** Плитка значка: 56 dp, радиус 12; выбранная — рамка 2 dp цвета семейства. */
-private val ICON_TILE_SIZE = 56.dp
+private val ICON_TILE_SIZE = ICON_TILE_DP.dp
 
 /** Зазор между плитками — 8 dp, как в макете `128:1202`. */
-private val ICON_TILE_GAP = 8.dp
-
-/** Восемь плиток в ряд — из макета `128:1202`. */
-private const val ICON_TILES_PER_ROW = 8
+private val ICON_TILE_GAP = ICON_TILE_GAP_DP.dp
 
 /**
- * Сетка значков тренировки: десять плиток 56 dp, восемь в ряд.
+ * Сетка значков тренировки: десять плиток 56 dp, до восьми в ряд.
  *
  * Заменяет прежнюю ленту эмодзи: значок — цвет семейства на мягком тинте того
  * же семейства, выбранный обведён рамкой 2 dp. Под сеткой — подпись
  * «Выбрано: …», чтобы выбор читался и без цвета.
+ *
+ * Число плиток в ряду считается по фактической ширине: восемь плиток требуют
+ * 504 dp и на телефоне уходили за край листа.
  */
 @Composable
 fun WorkoutIconGrid(
@@ -52,21 +57,28 @@ fun WorkoutIconGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(ICON_TILE_GAP)
-        ) {
-            WorkoutIcons.keys.chunked(ICON_TILES_PER_ROW).forEach { rowKeys ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ICON_TILE_GAP)
-                ) {
-                    rowKeys.forEach { key ->
-                        WorkoutIconTile(
-                            key = key,
-                            selected = key == selectedKey,
-                            onSelect = onSelect
-                        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val tilesPerRow = iconTilesPerRow(maxWidth.value)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ICON_TILE_GAP)
+            ) {
+                WorkoutIcons.keys.chunked(tilesPerRow).forEach { rowKeys ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ICON_TILE_GAP)
+                    ) {
+                        rowKeys.forEach { key ->
+                            WorkoutIconTile(
+                                key = key,
+                                selected = key == selectedKey,
+                                onSelect = onSelect
+                            )
+                        }
+                        // Неполный ряд прижимается влево, а не растягивается.
+                        if (rowKeys.size < tilesPerRow) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }

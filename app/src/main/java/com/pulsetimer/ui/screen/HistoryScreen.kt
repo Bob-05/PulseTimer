@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,6 +59,7 @@ import com.pulsetimer.ui.theme.workoutIconLabel
 import com.pulsetimer.ui.util.formatCompactDuration
 import com.pulsetimer.ui.util.formatIntervalDuration
 import com.pulsetimer.ui.util.formatShortTimestamp
+import com.pulsetimer.ui.util.isKpiRowNarrow
 import com.pulsetimer.ui.util.sessionStatusShort
 import com.pulsetimer.viewmodel.TimerViewModel
 
@@ -108,6 +111,7 @@ fun HistoryScreen(
             .fillMaxSize()
             .background(colors.screenBackground)
             .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
         HistoryHeader(
             subtitle = if (logs.isEmpty()) null else "${logs.size} записей",
@@ -139,16 +143,20 @@ fun HistoryScreen(
                     onDelete = { pendingDelete = log }
                 )
             }
+            // Подсказка живёт в ленте: при крупном шрифте она больше не
+            // вытесняет список за пределы экрана.
+            item {
+                Text(
+                    text = "Тап по записи — подробности, ⋮ — удалить",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
         }
-        Text(
-            text = "Тап по записи — подробности, ⋮ — удалить",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
     }
 
     if (pendingClear) {
@@ -266,37 +274,79 @@ private fun HistoryHeader(
 private fun HistoryStats(logs: List<SessionLogEntity>) {
     val totalSeconds = logs.sumOf { it.totalDurationSeconds }
     val average = if (logs.isEmpty()) 0 else totalSeconds / logs.size
-    Row(
+    val container = MaterialTheme.pulseColors.card
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp)
     ) {
-        PulseKpiTile(
-            value = "${logs.size}",
-            label = "Тренировок",
-            container = MaterialTheme.pulseColors.card,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-        PulseKpiTile(
-            value = formatCompactDuration(totalSeconds),
-            label = "Общее время",
-            container = MaterialTheme.pulseColors.card,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-        PulseKpiTile(
-            value = formatCompactDuration(average),
-            label = "Средняя",
-            container = MaterialTheme.pulseColors.card,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
+        // Три плитки в ряд помещаются не всегда: на очень узком окне «Средняя»
+        // уходит во вторую строку, иначе значения усекаются многоточием.
+        if (isKpiRowNarrow(maxWidth.value)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PulseKpiTile(
+                        value = "${logs.size}",
+                        label = "Тренировок",
+                        container = container,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    PulseKpiTile(
+                        value = formatCompactDuration(totalSeconds),
+                        label = "Общее время",
+                        container = container,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
+                PulseKpiTile(
+                    value = formatCompactDuration(average),
+                    label = "Средняя",
+                    container = container,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PulseKpiTile(
+                    value = "${logs.size}",
+                    label = "Тренировок",
+                    container = container,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                PulseKpiTile(
+                    value = formatCompactDuration(totalSeconds),
+                    label = "Общее время",
+                    container = container,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                PulseKpiTile(
+                    value = formatCompactDuration(average),
+                    label = "Средняя",
+                    container = container,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+        }
     }
 }
 

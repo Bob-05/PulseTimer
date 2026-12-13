@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -238,7 +240,13 @@ fun OnboardingScreen(
 @Composable
 private fun OnboardingPageContent(step: OnboardingStep) {
     val colors = MaterialTheme.pulseColors
-    Column(modifier = Modifier.fillMaxSize()) {
+    // Шаг прокручивается: на низком экране и при крупном шрифте пункты не
+    // помещаются между счётчиком и кнопкой «Далее».
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
         StepPreviewPanel(
             preview = step.preview,
             modifier = Modifier

@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -46,11 +47,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -114,7 +118,9 @@ import com.pulsetimer.ui.tutorial.TutorialTargetRegistry
 import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.util.ExecutionMode
 import com.pulsetimer.ui.util.formatShortTimestamp
+import com.pulsetimer.ui.util.resolveExecutionMode
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -436,15 +442,21 @@ private fun CompletionScreen(
         label = "completion_ring_alpha"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.screenBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp, vertical = 24.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        // На низком экране и при крупном шрифте итоги выше окна: прокручиваем
+        // экран, иначе кнопки «Повторить» и «История» обрезаются.
         Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -638,7 +650,7 @@ private fun PhaseFullScreen(
     val density = LocalDensity.current
     val canGoPrevious = phase.index > 0
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         when {
             animatedBackgrounds && phase.backgroundType == "VIDEO" && phase.backgroundValue.isNotBlank() ->
                 VideoPhaseBackground(
@@ -652,6 +664,15 @@ private fun PhaseFullScreen(
             else -> StaticPhaseBackground(color = phaseColor)
         }
 
+        // Низкое окно, узкий экран или крупный системный шрифт: таймер 96 sp и
+        // кнопки 72 dp перестают помещаться. Переключаемся на соседние роли
+        // типографики и жмём отступы — новых размеров не вводим.
+        val compact = resolveExecutionMode(
+            widthDp = maxWidth.value,
+            heightDp = maxHeight.value,
+            fontScale = LocalDensity.current.fontScale
+        ) == ExecutionMode.COMPACT
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -663,7 +684,10 @@ private fun PhaseFullScreen(
                     translationY = with(density) { (1f - progress) * 24.dp.toPx() }
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(
+                    horizontal = if (compact) 16.dp else 24.dp,
+                    vertical = if (compact) 8.dp else 16.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -705,13 +729,17 @@ private fun PhaseFullScreen(
                     TutorialTargets.EXECUTION_TIMER
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
             ) {
                 val tone = MaterialTheme.pulseColors.intervalTone(phase.colorHex)
                 Text(
                     text = phase.name,
                     color = tone.content,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = if (compact) {
+                        MaterialTheme.typography.headlineMedium
+                    } else {
+                        MaterialTheme.typography.headlineLarge
+                    },
                     textAlign = TextAlign.Center
                 )
                 Text(
@@ -722,7 +750,11 @@ private fun PhaseFullScreen(
                 Text(
                     text = formatTime(timeRemaining),
                     color = MaterialTheme.pulseColors.textPrimary,
-                    style = MaterialTheme.typography.displayLarge,
+                    style = if (compact) {
+                        MaterialTheme.typography.displayMedium
+                    } else {
+                        MaterialTheme.typography.displayLarge
+                    },
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 1
@@ -767,7 +799,7 @@ private fun PhaseFullScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(if (compact) 48.dp else 56.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.pulseColors.inset)
                         .clickable(
@@ -791,7 +823,7 @@ private fun PhaseFullScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(if (compact) 64.dp else 72.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.colorScheme.primary)
                         // Одна кнопка — две цели обучения: на паузе обучение «нажимает»
@@ -809,13 +841,13 @@ private fun PhaseFullScreen(
                         imageVector = if (isPaused) Icons.Default.PlayArrow else AppIcons.Pause,
                         contentDescription = if (isPaused) "Продолжить" else "Пауза",
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(if (compact) 28.dp else 32.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(if (compact) 48.dp else 56.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.pulseColors.inset)
                         .clickable(

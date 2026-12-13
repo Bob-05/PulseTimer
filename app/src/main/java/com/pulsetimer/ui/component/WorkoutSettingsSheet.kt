@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.pulsetimer.data.entity.TemplateEntity
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.resolveIconKey
+import com.pulsetimer.ui.util.areSegmentsTwoRows
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.util.takePersistedUri
 
@@ -274,8 +276,11 @@ fun WorkoutSettingsSheet(
 }
 
 /**
- * Сегменты вибрации: трек 48 на `inset`, активный сегмент — заливка `accent`
+ * Сегменты вибрации: трек на `inset`, активный сегмент — заливка `accent`
  * с текстом `onAccent`, как в макете `128:1344`.
+ *
+ * На узком листе четыре подписи не помещаются в ряд: «Нарастающая» усекалась
+ * до «Нарастаю…», поэтому трек раскладывается двумя рядами по два.
  */
 @Composable
 private fun VibrationSegments(
@@ -283,38 +288,83 @@ private fun VibrationSegments(
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(colors.inset)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        VIBRATION_PROFILES.forEach { (patternId, label) ->
-            val isActive = patternId == selected
-            Box(
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val twoRows = areSegmentsTwoRows(maxWidth.value)
+        if (twoRows) {
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(WORKOUT_SEGMENT_HEIGHT)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(if (isActive) colors.accent else colors.inset)
-                    .clickable(role = Role.RadioButton) { onSelect(patternId) },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(colors.inset)
+                    .padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = label,
-                    style = if (isActive) {
-                        MaterialTheme.typography.labelLarge
-                    } else {
-                        MaterialTheme.typography.bodyMedium
-                    },
-                    color = if (isActive) colors.onAccent else colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                VIBRATION_PROFILES.chunked(2).forEach { rowProfiles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rowProfiles.forEach { (patternId, label) ->
+                            VibrationSegment(
+                                label = label,
+                                active = patternId == selected,
+                                onClick = { onSelect(patternId) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(colors.inset)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                VIBRATION_PROFILES.forEach { (patternId, label) ->
+                    VibrationSegment(
+                        label = label,
+                        active = patternId == selected,
+                        onClick = { onSelect(patternId) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
+    }
+}
+
+/** Сегмент трека: 40 dp, радиус 12, подпись в одну строку. */
+@Composable
+private fun VibrationSegment(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    Box(
+        modifier = modifier
+            .height(WORKOUT_SEGMENT_HEIGHT)
+            .clip(MaterialTheme.shapes.small)
+            .background(if (active) colors.accent else colors.inset)
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = if (active) {
+                MaterialTheme.typography.labelLarge
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+            color = if (active) colors.onAccent else colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

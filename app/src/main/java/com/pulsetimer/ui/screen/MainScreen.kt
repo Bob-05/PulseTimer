@@ -10,10 +10,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,7 +30,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -59,6 +64,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -88,8 +95,12 @@ import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.theme.resolveIconKey
+import com.pulsetimer.ui.util.MainCardMode
 import com.pulsetimer.ui.util.formatIntervalDuration
+import com.pulsetimer.ui.util.headerActionsGapDp
 import com.pulsetimer.ui.util.intervalSummary
+import com.pulsetimer.ui.util.pagerDotsCompact
+import com.pulsetimer.ui.util.resolveMainCardMode
 import com.pulsetimer.ui.tutorial.STEP_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.ui.tutorial.TutorialScrollPlan
@@ -128,6 +139,17 @@ private val PAGER_DOT_SIZE = 8.dp
 
 /** «Стоп» на карточке активной тренировки. */
 private val STOP_BUTTON_WIDTH = 120.dp
+
+/**
+ * Как лента интервалов участвует в раскладке карточки.
+ *
+ *  - [FIXED] — обычный макет: лента не выше 336 dp и прокручивается внутри;
+ *  - [WEIGHT] — карточка растянута на высоту страницы: лента забирает остаток
+ *    места и прокручивается внутри, «СТАРТ» остаётся на экране;
+ *  - [EXPANDED] — страница прокручивается целиком: лента рисуется обычными
+ *    строками без вложенного скролла.
+ */
+private enum class IntervalListPlacement { FIXED, WEIGHT, EXPANDED }
 
 @Composable
 fun MainScreen(
@@ -356,45 +378,71 @@ private fun MainScreenContent(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
+        val density = LocalDensity.current
+        // Высота области контента: по ней точки пейджера решают, отдать ли
+        // карточке 24 dp своих отступов. Меряем блок «пейджер + точки» целиком,
+        // поэтому решение не зависит от собственной высоты точек и не дрожит.
+        var contentHeightDp by remember { mutableStateOf(0f) }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .onSizeChanged { size ->
+                    contentHeightDp = with(density) { size.height.toDp().value }
+                }
         ) {
             when {
                 // Идущая тренировка: вместо списка карточка прогресса.
                 hasActiveWorkout -> {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(start = 24.dp, end = 24.dp, top = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        ActiveWorkoutCard(
-                            state = timerState,
-                            onResume = {
-                                onStartClick(timerState.templateId, timerState.templateName)
-                            },
-                            onStop = { pendingStop = true }
-                        )
+                        // При крупном шрифте и низком экране карточка прогресса
+                        // растёт: отдаём ей скролл, а не обрезаем «Стоп».
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = maxHeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ActiveWorkoutCard(
+                                state = timerState,
+                                onResume = {
+                                    onStartClick(timerState.templateId, timerState.templateName)
+                                },
+                                onStop = { pendingStop = true }
+                            )
+                        }
                     }
                 }
 
                 // Пустой список: карточка с одним действием и подсказка внизу.
                 templates.isEmpty() -> {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .padding(start = 24.dp, end = 24.dp, top = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        EmptyWorkoutCard(
-                            onCreate = {
-                                viewModel.addTemplate("Новая тренировка", "Добавьте описание")
-                            }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = maxHeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyWorkoutCard(
+                                onCreate = {
+                                    viewModel.addTemplate("Новая тренировка", "Добавьте описание")
+                                }
+                            )
+                        }
                     }
                     SwipeHint(
                         modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)
@@ -402,6 +450,11 @@ private fun MainScreenContent(
                 }
 
                 else -> {
+                    // На низком экране точки отдают карточке 24 dp своих отступов.
+                    val compactDots = pagerDotsCompact(
+                        blockHeightDp = contentHeightDp,
+                        fontScale = LocalDensity.current.fontScale
+                    )
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
@@ -513,31 +566,83 @@ private fun MainScreenContent(
                             Modifier
                         }
 
-                        Box(
+                        val pageScrollState = rememberScrollState()
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(top = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            WorkoutCard(
-                                template = template,
-                                intervals = pageIntervals ?: emptyList(),
-                                onIntervalClick = { interval -> editingInterval = interval },
-                                onOpenIntervals = { intervalsTemplate = template },
-                                onWorkoutSettings = { workoutSettingsTemplate = template },
-                                onDelete = { pendingDelete = template },
-                                onStart = { startTemplate(template) },
-                                modifier = Modifier.graphicsLayer {
-                                    val combinedScale = deleteScale * entryScale.value
-                                    scaleX = combinedScale
-                                    scaleY = combinedScale
-                                    this.alpha = deleteAlpha * entryAlpha.value
-                                },
-                                cardModifier = cardTarget,
-                                actionsModifier = actionsTarget,
-                                editModifier = editTarget,
-                                startModifier = startTarget
+                            // Раскладка страницы: карточка по контенту, растянутая
+                            // или прокручиваемая целиком — по высоте и масштабу шрифта.
+                            val cardMode = resolveMainCardMode(
+                                pageHeightDp = maxHeight.value,
+                                fontScale = LocalDensity.current.fontScale
                             )
+                            // Анимация удаления/появления живёт в слое, поэтому
+                            // читается в graphicsLayer, а не в композиции.
+                            val cardEntryModifier = Modifier.graphicsLayer {
+                                val combinedScale = deleteScale * entryScale.value
+                                scaleX = combinedScale
+                                scaleY = combinedScale
+                                this.alpha = deleteAlpha * entryAlpha.value
+                            }
+                            if (cardMode == MainCardMode.SCROLL) {
+                                // Высоты совсем мало (ландшафт, сплит-скрин):
+                                // прокручивается вся страница, лента — обычными
+                                // строками, без вложенного скролла.
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(pageScrollState)
+                                        .heightIn(min = maxHeight),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    WorkoutCard(
+                                        template = template,
+                                        intervals = pageIntervals ?: emptyList(),
+                                        onIntervalClick = { interval -> editingInterval = interval },
+                                        onOpenIntervals = { intervalsTemplate = template },
+                                        onWorkoutSettings = { workoutSettingsTemplate = template },
+                                        onDelete = { pendingDelete = template },
+                                        onStart = { startTemplate(template) },
+                                        listPlacement = IntervalListPlacement.EXPANDED,
+                                        modifier = cardEntryModifier,
+                                        cardModifier = cardTarget,
+                                        actionsModifier = actionsTarget,
+                                        editModifier = editTarget,
+                                        startModifier = startTarget
+                                    )
+                                }
+                            } else {
+                                WorkoutCard(
+                                    template = template,
+                                    intervals = pageIntervals ?: emptyList(),
+                                    onIntervalClick = { interval -> editingInterval = interval },
+                                    onOpenIntervals = { intervalsTemplate = template },
+                                    onWorkoutSettings = { workoutSettingsTemplate = template },
+                                    onDelete = { pendingDelete = template },
+                                    onStart = { startTemplate(template) },
+                                    listPlacement = if (cardMode == MainCardMode.STRETCH) {
+                                        IntervalListPlacement.WEIGHT
+                                    } else {
+                                        IntervalListPlacement.FIXED
+                                    },
+                                    modifier = Modifier
+                                        .then(
+                                            if (cardMode == MainCardMode.STRETCH) {
+                                                Modifier.fillMaxHeight()
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .then(cardEntryModifier),
+                                    cardModifier = cardTarget,
+                                    actionsModifier = actionsTarget,
+                                    editModifier = editTarget,
+                                    startModifier = startTarget
+                                )
+                            }
                         }
                     }
 
@@ -546,7 +651,12 @@ private fun MainScreenContent(
                         pagerState = pagerState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 40.dp)
+                            .padding(
+                                start = 24.dp,
+                                end = 24.dp,
+                                top = if (compactDots) 16.dp else 24.dp,
+                                bottom = if (compactDots) 24.dp else 40.dp
+                            )
                     )
                 }
             }
@@ -701,6 +811,13 @@ private fun WorkoutSettingsTemplateHost(
  * Шапка: логотип ~111×32 слева, «+» и шестерёнка 48×48 справа.
  * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.
  */
+/**
+ * Шапка: логотип ~111×32 слева, «+» и шестерёнка 48×48 справа.
+ * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.
+ *
+ * Логотип и отступы неизменны: по ним анимация запуска сажает марку в шапку
+ * пиксель в пиксель. На узком экране (сплит-скрин) жмутся только кнопки.
+ */
 @Composable
 private fun MainHeader(
     onAdd: () -> Unit,
@@ -709,41 +826,44 @@ private fun MainHeader(
 ) {
     val colors = MaterialTheme.pulseColors
     Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HEADER_HEIGHT)
-                .padding(start = 24.dp, end = 24.dp, top = 32.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PulseTimerLogo(
-                width = HeaderLogoWidth,
-                height = HeaderLogoHeight
-            )
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HeaderAction(
-                    icon = Icons.Default.Add,
-                    description = "Добавить тренировку",
-                    container = colors.accent,
-                    content = colors.onAccent,
-                    onClick = onAdd,
-                    modifier = Modifier.tutorialTarget(
-                        tutorialTargets,
-                        TutorialTargets.ADD_TEMPLATE
-                    )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val actionsGap = headerActionsGapDp(maxWidth.value).dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HEADER_HEIGHT)
+                    .padding(start = 24.dp, end = 24.dp, top = 32.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PulseTimerLogo(
+                    width = HeaderLogoWidth,
+                    height = HeaderLogoHeight
                 )
-                HeaderAction(
-                    icon = Icons.Default.Settings,
-                    description = "Настройки",
-                    container = colors.inset,
-                    content = colors.textSecondary,
-                    onClick = onSettingsClick,
-                    modifier = Modifier.tutorialTarget(
-                        tutorialTargets,
-                        TutorialTargets.SETTINGS_ICON
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(actionsGap)) {
+                    HeaderAction(
+                        icon = Icons.Default.Add,
+                        description = "Добавить тренировку",
+                        container = colors.accent,
+                        content = colors.onAccent,
+                        onClick = onAdd,
+                        modifier = Modifier.tutorialTarget(
+                            tutorialTargets,
+                            TutorialTargets.ADD_TEMPLATE
+                        )
                     )
-                )
+                    HeaderAction(
+                        icon = Icons.Default.Settings,
+                        description = "Настройки",
+                        container = colors.inset,
+                        content = colors.textSecondary,
+                        onClick = onSettingsClick,
+                        modifier = Modifier.tutorialTarget(
+                            tutorialTargets,
+                            TutorialTargets.SETTINGS_ICON
+                        )
+                    )
+                }
             }
         }
     }
@@ -826,9 +946,12 @@ private fun SwipeHint(modifier: Modifier = Modifier) {
 
 /**
  * Карточка тренировки: значок, название и описание, меню ⋮, лента интервалов,
- * сводка и «СТАРТ». Высота — по контенту; лента ограничена видимой частью в
- * пять строк и прокручивается внутри, поэтому длинная тренировка не «съедает»
- * кнопку запуска.
+ * сводка и «СТАРТ».
+ *
+ * Высота зависит от раскладки страницы: по контенту (макет), растянутая до
+ * высоты страницы или с прокруткой всей страницы. В растянутом режиме лента
+ * забирает остаток места, поэтому «СТАРТ» остаётся на экране при любой высоте
+ * и любом системном масштабе шрифта.
  */
 @Composable
 private fun WorkoutCard(
@@ -839,6 +962,7 @@ private fun WorkoutCard(
     onWorkoutSettings: () -> Unit,
     onDelete: () -> Unit,
     onStart: () -> Unit,
+    listPlacement: IntervalListPlacement,
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
     actionsModifier: Modifier = Modifier,
@@ -937,7 +1061,11 @@ private fun WorkoutCard(
             }
         }
 
-        IntervalList(intervals = intervals, onIntervalClick = onIntervalClick)
+        IntervalList(
+            intervals = intervals,
+            onIntervalClick = onIntervalClick,
+            placement = listPlacement
+        )
 
         Row(
             modifier = Modifier
@@ -949,7 +1077,10 @@ private fun WorkoutCard(
             Text(
                 text = intervalSummary(intervals),
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "Изменить",
@@ -976,13 +1107,18 @@ private fun WorkoutCard(
 }
 
 /**
- * Лента интервалов внутри карточки: строки 64 с зазором 4, прокрутка внутри
- * контейнера, чтобы длинная тренировка не растягивала карточку.
+ * Лента интервалов внутри карточки: строки 64 с зазором 4.
+ *
+ * Раскладка задаётся [placement]: в обычном режиме высота ограничена пятью
+ * строками и лента прокручивается внутри карточки; в растянутом — забирает
+ * остаток высоты карточки; в режиме общей прокрутки страницы рисуется обычными
+ * строками (вложенный `LazyColumn` в `verticalScroll` недопустим).
  */
 @Composable
-private fun IntervalList(
+private fun ColumnScope.IntervalList(
     intervals: List<IntervalEntity>,
     onIntervalClick: (IntervalEntity) -> Unit,
+    placement: IntervalListPlacement,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
@@ -995,11 +1131,32 @@ private fun IntervalList(
         )
         return
     }
+    val spacing = Arrangement.spacedBy(INTERVAL_ROW_SPACING)
+    if (placement == IntervalListPlacement.EXPANDED) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = spacing
+        ) {
+            intervals.forEach { interval ->
+                IntervalRow(
+                    interval = interval,
+                    onClick = { onIntervalClick(interval) }
+                )
+            }
+        }
+        return
+    }
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = INTERVALS_MAX_HEIGHT),
-        verticalArrangement = Arrangement.spacedBy(INTERVAL_ROW_SPACING)
+            .then(
+                if (placement == IntervalListPlacement.WEIGHT) {
+                    Modifier.weight(1f)
+                } else {
+                    Modifier.heightIn(max = INTERVALS_MAX_HEIGHT)
+                }
+            ),
+        verticalArrangement = spacing
     ) {
         itemsIndexed(
             items = intervals,

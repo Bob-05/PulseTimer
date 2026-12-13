@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -59,6 +63,12 @@ import kotlin.math.roundToInt
  * Дублирование осознанное: UI-компонент не должен зависеть от сервиса.
  */
 private const val PREVIEW_DURATION_SECONDS = 1
+
+/** Предел высоты диалога: дальше содержимое прокручивается, действия стоят. */
+private val SIGNAL_DIALOG_MAX_HEIGHT = 560.dp
+
+/** Доля высоты окна, которую диалог может занять (ландшафт, низкий экран). */
+private const val SIGNAL_DIALOG_HEIGHT_FRACTION = 0.9f
 
 /**
  * Высоты полос волны из макета `128:3739`: форма фиксирована, чтобы волна не
@@ -211,59 +221,73 @@ fun CustomSignalEditorDialog(
     val progress = if (maxStartMs > 0) startMs.toFloat() / maxStartMs else 0f
 
     Dialog(onDismissRequest = { stopPreview(); onDismiss() }) {
+        // В ландшафте окно ниже 560 dp: предел высоты — доля экрана.
+        val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp *
+            SIGNAL_DIALOG_HEIGHT_FRACTION).coerceAtMost(SIGNAL_DIALOG_MAX_HEIGHT)
         Column(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
+                .heightIn(max = maxDialogHeight)
                 .clip(MaterialTheme.shapes.extraLarge)
                 .background(colors.card)
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Свой сигнал",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary
-            )
-            Text(
-                text = signalSubtitle(displayName, durationMs),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            SignalWavePicker(
-                progress = progress,
-                enabled = showPicker,
-                onProgressChange = { value ->
-                    startMs = (value * maxStartMs).roundToInt().coerceIn(0, maxStartMs)
-                }
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Выбор фрагмента прокручивается, действия остаются внизу: в
+            // ландшафте и при крупном шрифте диалог иначе выше окна.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Начало фрагмента",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = formatStart(startMs),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Свой сигнал",
+                    style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary
                 )
-            }
+                Text(
+                    text = signalSubtitle(displayName, durationMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            PulseOutlinedButton(
-                text = if (isPlaying) "Остановить" else "Прослушать",
-                onClick = { if (isPlaying) stopPreview() else startPreview() },
-                modifier = Modifier.fillMaxWidth(),
-                height = 44.dp
-            )
+                SignalWavePicker(
+                    progress = progress,
+                    enabled = showPicker,
+                    onProgressChange = { value ->
+                        startMs = (value * maxStartMs).roundToInt().coerceIn(0, maxStartMs)
+                    }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Начало фрагмента",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = formatStart(startMs),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                }
+
+                PulseOutlinedButton(
+                    text = if (isPlaying) "Остановить" else "Прослушать",
+                    onClick = { if (isPlaying) stopPreview() else startPreview() },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp
+                )
+            }
 
             Row(
                 modifier = Modifier
