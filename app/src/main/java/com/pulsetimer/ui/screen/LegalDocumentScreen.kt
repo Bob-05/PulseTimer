@@ -48,9 +48,10 @@ import kotlinx.coroutines.withContext
 /**
  * Просмотр юридического документа (макет `128:3109`).
  *
- * Шапка с кнопкой «назад», названием и подписью, текст документа в карточке 18,
- * строка «Полный текст на сайте» и футер: outlined «Открыть в браузере» плюс
- * текстовый возврат к документам. HTML строится на токенах текущей темы, поэтому
+ * Шапка с кнопкой «назад», названием и подписью, полный текст документа в карточке 18
+ * и футер: outlined «Открыть в браузере» плюс текстовый возврат к документам.
+ * Дублирующей ссылки «Полный текст на сайте» нет: текст уже открыт целиком, а обе
+ * кнопки вели на один и тот же адрес. HTML строится на токенах текущей темы, поэтому
  * документ читаем и в светлой, и в тёмной схеме.
  */
 @Composable
@@ -170,29 +171,6 @@ fun LegalDocumentScreen(
                     )
                 }
             }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 12.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(colors.inset)
-                .clickable(role = Role.Button, onClick = ::openInBrowser)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Полный текст на сайте",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Открыть",
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.accent
-            )
         }
 
         Column(
