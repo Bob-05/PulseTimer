@@ -8,6 +8,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.repeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -48,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +90,13 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.ui.util.SUPPORT_PULSE_BEATS
+import com.pulsetimer.ui.util.SUPPORT_PULSE_BEAT_MILLIS
+import com.pulsetimer.ui.util.isSupportPulseEnabled
+import com.pulsetimer.ui.util.readAnimatorDurationScale
+import com.pulsetimer.ui.util.supportHeartScale
+import com.pulsetimer.ui.util.supportPulseRingAlpha
+import com.pulsetimer.ui.util.supportPulseRingScale
 import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.viewmodel.BackupUiState
@@ -373,12 +387,19 @@ fun SettingsScreen(
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
+    // Системное «Удаление анимаций» могло измениться, пока экран был в фоне:
+    // тогда пульс у кнопки поддержки должен включаться или гаснуть сразу.
+    var supportPulseEnabled by remember {
+        mutableStateOf(isSupportPulseEnabled(readAnimatorDurationScale(context)))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled =
                     NotificationManagerCompat.from(context).areNotificationsEnabled()
+                supportPulseEnabled =
+                    isSupportPulseEnabled(readAnimatorDurationScale(context))
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -947,7 +968,10 @@ fun SettingsScreen(
                         subtitle = "Поблагодарить автора и помочь развитию",
                         onClick = ::openSupport,
                         trailing = {
-                            SettingsAction(text = "Поддержать", onClick = ::openSupport)
+                            SupportAction(
+                                animationsEnabled = supportPulseEnabled,
+                                onClick = ::openSupport
+                            )
                         }
                     )
                 }
@@ -1226,6 +1250,98 @@ private fun SettingsAction(text: String, onClick: () -> Unit, modifier: Modifier
             color = MaterialTheme.pulseColors.accent
         )
     }
+}
+
+/**
+ * Кнопка поддержки проекта: сердце с ударом-пульсом и подпись.
+ *
+ * Сердце делает [SUPPORT_PULSE_BEATS] спокойных удара, когда строка
+ * появляется на экране, и замирает: внимание привлечено, но постоянного
+ * движения на экране нет. При системном «Удалении анимаций» сердце статично.
+ */
+@Composable
+private fun SupportAction(
+    animationsEnabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    val pulseProgress = rememberSupportPulseProgress(animationsEnabled)
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Кольцо-пульс расходится на каждый удар и гаснет за сердцем.
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            val cycle = pulseProgress()
+                            scaleX = supportPulseRingScale(cycle)
+                            scaleY = scaleX
+                            alpha = supportPulseRingAlpha(cycle)
+                        }
+                        .border(1.dp, colors.accent, CircleShape)
+                )
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    // Подпись рядом уже озвучивает действие: сердце декоративно.
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            val scale = supportHeartScale(pulseProgress())
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                )
+            }
+            Text(
+                text = "Поддержать",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.accent
+            )
+        }
+    }
+}
+
+/**
+ * Прогресс пульса: 0 — покой, 1 — конец последнего удара.
+ *
+ * Наружу отдаётся функция, а не значение: `graphicsLayer {}` читает состояние
+ * в фазе отрисовки, поэтому кадры анимации не пересобирают строку.
+ */
+@Composable
+private fun rememberSupportPulseProgress(animationsEnabled: Boolean): () -> Float {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(animationsEnabled) {
+        progress.snapTo(0f)
+        if (!animationsEnabled) return@LaunchedEffect
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = repeatable(
+                iterations = SUPPORT_PULSE_BEATS,
+                animation = tween(
+                    durationMillis = SUPPORT_PULSE_BEAT_MILLIS,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            )
+        )
+    }
+    return remember(progress) { { progress.value } }
 }
 
 /** Две плитки темы: превью 40, название 12, выбранная — рамка 2 dp. */
