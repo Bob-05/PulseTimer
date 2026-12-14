@@ -23,9 +23,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,10 +102,15 @@ fun CustomSignalEditorDialog(
     val context = LocalContext.current
     val colors = MaterialTheme.pulseColors
 
-    val displayName = remember(signalUri) {
-        queryDisplayName(context, signalUri)
-            ?: signalUri.lastPathSegment
-            ?: signalUri.toString()
+    var displayName by remember(signalUri) {
+        mutableStateOf(signalUri.lastPathSegment ?: signalUri.toString())
+    }
+    // Имя файла читается через ContentResolver: это диск/IPC, поэтому не в
+    // композиции, а в IO-диспетчере. До ответа показываем сегмент пути.
+    LaunchedEffect(signalUri) {
+        displayName = withContext(Dispatchers.IO) {
+            queryDisplayName(context, signalUri)
+        } ?: signalUri.lastPathSegment ?: signalUri.toString()
     }
 
     // Длительность читаем один раз в IO-диспетчере.

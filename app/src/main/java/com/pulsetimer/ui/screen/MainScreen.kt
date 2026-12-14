@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pulsetimer.data.AppSettings
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.entity.IntervalEntity
 import com.pulsetimer.data.entity.TemplateEntity
@@ -201,6 +202,8 @@ fun MainScreen(
         viewModel = viewModel,
         tutorialTargets = tutorial.targets,
         templatesLoaded = templatesLoaded,
+        settings = settings,
+        templates = templates,
         onContentReady = onContentReady,
         onStartClick = onStartClick,
         onSettingsClick = onSettingsClick
@@ -220,13 +223,13 @@ private fun MainScreenContent(
     viewModel: TimerViewModel,
     tutorialTargets: TutorialTargetRegistry,
     templatesLoaded: Boolean,
+    settings: AppSettings,
+    templates: List<TemplateEntity>,
     onContentReady: () -> Unit,
     onStartClick: (Long, String) -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
-    val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
-    val templates by viewModel.templates.collectAsStateWithLifecycle()
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { templates.size })
     val scope = rememberCoroutineScope()
@@ -288,7 +291,6 @@ private fun MainScreenContent(
                 }
                 return@launch
             }
-            viewModel.selectTemplate(template.id)
             viewModel.startTimer(template.id, template.name)
             onStartClick(template.id, template.name)
         }
@@ -805,10 +807,6 @@ private fun WorkoutSettingsTemplateHost(
     )
 }
 
-/**
- * Шапка: логотип ~111×32 слева, «+» и шестерёнка 48×48 справа.
- * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.
- */
 /**
  * Шапка: логотип ~111×32 слева, «+» и шестерёнка 48×48 справа.
  * Высота 80 плюс системные инсеты, отступ содержимого 32 сверху и 24 по бокам.

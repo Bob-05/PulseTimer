@@ -56,21 +56,12 @@ interface TimerDao {
         return insertTemplate(template.copy(sortOrder = nextSortOrder()))
     }
 
-    @Update
-    suspend fun updateTemplates(templates: List<TemplateEntity>)
-
-    /**
-     * Переупорядочивание карточек: список приходит уже с новыми `sortOrder`,
-     * запись выполняется в одной транзакции — чтобы при перемещении не
-     * проскочило промежуточное состояние с дублирующимися значениями.
-     */
-    @Transaction
-    suspend fun reorderTemplates(templates: List<TemplateEntity>) {
-        updateTemplates(templates)
-    }
-
     @Query("SELECT * FROM templates WHERE id = :id")
     fun getTemplateById(id: Long): Flow<TemplateEntity?>
+
+    /** Одноразовое чтение шаблона: без регистрации наблюдателя Room. */
+    @Query("SELECT * FROM templates WHERE id = :id")
+    suspend fun getTemplateByIdOnce(id: Long): TemplateEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInterval(interval: IntervalEntity): Long

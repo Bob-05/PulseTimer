@@ -1,8 +1,5 @@
 package com.pulsetimer.ui.screen
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
@@ -65,10 +62,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -93,16 +88,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
@@ -118,7 +110,6 @@ import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.component.PulsePrimaryButton
 import com.pulsetimer.ui.component.intervalCardPalette
 import com.pulsetimer.ui.theme.AppIcons
-import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.EXECUTION_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.LIGHT_TUTORIAL_SCRIM_ALPHA
@@ -152,7 +143,6 @@ fun ExecutionScreen(
     val context = LocalContext.current
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
-    val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
     // Следующий интервал нужен подсказке «Далее» в центре экрана: сервис
     // отдаёт только текущий, а список читается из базы по шаблону.
     val intervals by viewModel.intervalsForTemplate(templateId)
@@ -309,6 +299,9 @@ fun ExecutionScreen(
     }
 
     if (isFinished) {
+        // История нужна только на экране завершения: подписка на всю таблицу
+        // сессий во время отсчёта — лишний наблюдатель Room на каждом тике.
+        val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
         CompletionScreen(
             templateName = timerState.templateName.ifEmpty { templateName },
             log = sessionLogs.firstOrNull { log -> log.templateId == templateId },
@@ -398,7 +391,6 @@ fun ExecutionScreen(
         rawDrag += delta
         dragOffset = rawDrag * 0.35f
     }
-    val phaseColor = MaterialTheme.pulseColors.intervalColor(timerState.currentIntervalColor)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Фон живёт вне AnimatedContent: видео не пересоздаётся при смене
@@ -406,7 +398,6 @@ fun ExecutionScreen(
         PhaseBackground(
             backgroundType = timerState.backgroundType,
             backgroundValue = timerState.backgroundValue,
-            phaseColor = phaseColor,
             phaseColorHex = timerState.currentIntervalColor,
             style = cardStyle,
             animatedBackgrounds = settings.animatedBackgrounds,
@@ -484,12 +475,6 @@ fun ExecutionScreen(
             }
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 @Composable
@@ -966,7 +951,6 @@ private fun IntervalNavButton(
 private fun PhaseBackground(
     backgroundType: String,
     backgroundValue: String,
-    phaseColor: Color,
     phaseColorHex: String,
     style: IntervalCardStyle,
     animatedBackgrounds: Boolean,
@@ -980,11 +964,10 @@ private fun PhaseBackground(
                 uri = backgroundValue,
                 isPaused = isPaused,
                 loop = videoLoopEnabled,
-                pauseOnTimerPause = videoPauseOnTimerPause,
-                fallbackColor = phaseColor
+                pauseOnTimerPause = videoPauseOnTimerPause
             )
         backgroundType == "CUSTOM_IMAGE" && backgroundValue.isNotBlank() ->
-            PhaseImageBackground(uri = backgroundValue, fallbackColor = phaseColor)
+            PhaseImageBackground(uri = backgroundValue)
         else -> IntervalCardPaletteBackground(
             style = style,
             phaseColorHex = phaseColorHex,
@@ -994,7 +977,7 @@ private fun PhaseBackground(
 }
 
 @Composable
-private fun PhaseImageBackground(uri: String, fallbackColor: Color) {
+private fun PhaseImageBackground(uri: String) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
         value = withContext(Dispatchers.IO) {
@@ -1015,7 +998,7 @@ private fun PhaseImageBackground(uri: String, fallbackColor: Color) {
                 .background(Color.Black.copy(alpha = 0.5f))
         )
     } else {
-        StaticPhaseBackground(fallbackColor)
+        StaticPhaseBackground()
     }
 }
 
@@ -1039,7 +1022,7 @@ private fun decodeSampledBitmap(
         val bitmap = context.contentResolver.openInputStream(parsedUri)?.use {
             BitmapFactory.decodeStream(it, null, opts2)
         }
-        bitmap?.let { decoded -> phaseBitmapCache.put(cacheKey, decoded) ?: decoded }
+        bitmap?.also { decoded -> phaseBitmapCache.put(cacheKey, decoded) }
     } catch (e: Exception) {
         Log.e("ExecutionScreen", "Unable to decode background", e)
         null
@@ -1070,8 +1053,7 @@ private fun VideoPhaseBackground(
     uri: String,
     isPaused: Boolean,
     loop: Boolean,
-    pauseOnTimerPause: Boolean,
-    fallbackColor: Color
+    pauseOnTimerPause: Boolean
 ) {
     // ExoPlayer даёт более плавный стык цикла. Если файл не открылся
     // (неподдерживаемый кодек), переключаемся на запасной VideoView.
@@ -1081,8 +1063,7 @@ private fun VideoPhaseBackground(
             uri = uri,
             isPaused = isPaused,
             loop = loop,
-            pauseOnTimerPause = pauseOnTimerPause,
-            fallbackColor = fallbackColor
+            pauseOnTimerPause = pauseOnTimerPause
         )
     } else {
         ExoVideoBackground(
@@ -1101,8 +1082,7 @@ private fun LegacyVideoPhaseBackground(
     uri: String,
     isPaused: Boolean,
     loop: Boolean,
-    pauseOnTimerPause: Boolean,
-    fallbackColor: Color
+    pauseOnTimerPause: Boolean
 ) {
     val context = LocalContext.current
     val videoView = remember(context) { VideoView(context) }
@@ -1141,7 +1121,7 @@ private fun LegacyVideoPhaseBackground(
     }
 
     if (failed) {
-        StaticPhaseBackground(fallbackColor)
+        StaticPhaseBackground()
     } else {
         AndroidView(factory = { videoView }, modifier = Modifier.fillMaxSize())
         Box(
@@ -1153,7 +1133,7 @@ private fun LegacyVideoPhaseBackground(
 }
 
 @Composable
-private fun StaticPhaseBackground(color: Color) {
+private fun StaticPhaseBackground() {
     Box(Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground))
 }
 

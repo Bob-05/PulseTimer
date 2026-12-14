@@ -249,7 +249,7 @@ scripts/
                     │ StateFlow / collectAsState
 ┌───────────────────▼───────────────────────────────┐
 │  TimerViewModel (AndroidViewModel)                │
-│  - templates, sessionLogs, selectedTemplate       │
+│  - templates, sessionLogs                         │
 │  - timerState (проксирует TimerService.state)     │
 │  - hasIntervals(templateId) — проверка перед стартом
 └──────┬───────────────────────────────┬────────────┘
@@ -365,7 +365,6 @@ scripts/
 | autoSaveEnabled | Boolean | true |
 | animatedBackgrounds | Boolean | true |
 | intervalAnimation | String | SLIDE |
-| editorIntervalLayout | String | COMPACT (осталось от старого редактора, новый UI его не использует) |
 | musicUri | String? | null |
 | onboardingCompleted | Boolean | false |
 | legalConsentAccepted | Boolean | false |
@@ -597,7 +596,7 @@ powershell -ExecutionPolicy Bypass -File scripts\measure-launch.ps1
 
 ## Тестирование
 
-Unit-тесты покрывают порядок интервалов при дублировании и перестановке (включая переиспользование неизменившихся строк), геометрию жеста перетаскивания, зажим цели по видимой части ленты, шаг автопрокрутки за кадр и компенсацию прокрутки при перестановке (`IntervalDragTest`), настройки (`normalizeTheme`, раскладка редактора), значки тренировок, токены темы, палитру марки на входе в приложение (`LogoPaletteTest` сверяет градиент логотипа, `ic_splash` и `ic_launcher_foreground`), сводку кадров запуска (`LaunchFrameSummaryTest`), форматирование длительностей и текстов интервалов, шаблоны быстрого добавления интервалов (`IntervalQuickAddTest`), данные обучения (шаги тура, цели, отметки «пройдено»), разбор Markdown, сэмплирование фоновых изображений и формат резервных копий (`BackupJsonCodecTest`, `BackupImportPlannerTest`, `BackupMessagesTest`), адрес страницы поддержки (`SupportLinkTest`). Instrumentation-тесты `SessionHistoryTest` и `BackupRoundTripTest` проверяют запись, обновление и удаление истории тренировок в Room, редактирование и перестановку интервалов, транзакционное дублирование (копия встаёт строго под оригиналом), а также полный цикл «экспорт → JSON → импорт» с пропуском дублей. Широкого покрытия UI пока нет.
+Unit-тесты покрывают порядок интервалов при дублировании и перестановке (включая переиспользование неизменившихся строк), геометрию жеста перетаскивания, зажим цели по видимой части ленты, шаг автопрокрутки за кадр и компенсацию прокрутки при перестановке (`IntervalDragTest`), настройки (`normalizeTheme`), значки тренировок, токены темы, палитру марки на входе в приложение (`LogoPaletteTest` сверяет градиент логотипа, `ic_splash` и `ic_launcher_foreground`), сводку кадров запуска (`LaunchFrameSummaryTest`), форматирование длительностей и текстов интервалов, шаблоны быстрого добавления интервалов (`IntervalQuickAddTest`), данные обучения (шаги тура, цели, отметки «пройдено»), разбор Markdown, сэмплирование фоновых изображений и формат резервных копий (`BackupJsonCodecTest`, `BackupImportPlannerTest`, `BackupMessagesTest`), адрес страницы поддержки (`SupportLinkTest`). Instrumentation-тесты `SessionHistoryTest` и `BackupRoundTripTest` проверяют запись, обновление и удаление истории тренировок в Room, редактирование и перестановку интервалов, транзакционное дублирование (копия встаёт строго под оригиналом), а также полный цикл «экспорт → JSON → импорт» с пропуском дублей. Широкого покрытия UI пока нет.
 
 Ручной чек-лист:
 

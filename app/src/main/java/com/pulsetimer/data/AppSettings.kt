@@ -35,11 +35,6 @@ data class AppSettings(
     val videoLoopEnabled: Boolean = true,
     /** Останавливать видеофон вместе с таймером. По умолчанию видео идёт непрерывно. */
     val videoPauseOnTimerPause: Boolean = false,
-    /**
-     * Раскладка списка интервалов в редакторе:
-     * [EDITOR_INTERVAL_LAYOUT_COMPACT] или [EDITOR_INTERVAL_LAYOUT_DETAILED].
-     */
-    val editorIntervalLayout: String = EDITOR_INTERVAL_LAYOUT_COMPACT,
     val musicUri: String? = null,
     val onboardingCompleted: Boolean = false,
     /** Пользователь явно принял Политику и Соглашение на экране согласия. */
@@ -66,30 +61,6 @@ data class AppSettings(
      */
     val supportLinkOpened: Boolean = false
 )
-
-/**
- * Значения ключа `editorIntervalLayout`: как показывать интервалы в редакторе.
- *
- * Строки, а не enum: значение лежит в SharedPreferences, и сравнение с
- * константой переживает перезапуск без миграций и парсинга.
- */
-const val EDITOR_INTERVAL_LAYOUT_COMPACT = "COMPACT"
-const val EDITOR_INTERVAL_LAYOUT_DETAILED = "DETAILED"
-
-/**
- * Приводит значение ключа `editorIntervalLayout` к известному набору.
- *
- * В файле настроек могло остаться что угодно: старая сборка, ручная правка,
- * оборванная запись. Экран сравнивает строку с константой, поэтому
- * неизвестное значение молча включило бы подробный вид — нормализация
- * возвращает компактный, тот, что задан по умолчанию.
- */
-fun normalizeEditorIntervalLayout(raw: String?): String =
-    if (raw == EDITOR_INTERVAL_LAYOUT_DETAILED) {
-        EDITOR_INTERVAL_LAYOUT_DETAILED
-    } else {
-        EDITOR_INTERVAL_LAYOUT_COMPACT
-    }
 
 /**
  * Значения ключа `theme`.
@@ -156,7 +127,6 @@ object AppSettingsStore {
             val updated = transform(mutableSettings.value)
             // Нормализуем до записи: в файл и в состояние должно уходить одно
             // и то же значение, иначе после перезапуска режим «переключится».
-            val intervalLayout = normalizeEditorIntervalLayout(updated.editorIntervalLayout)
             val theme = normalizeTheme(updated.theme)
             val customCardStyles = IntervalCardStyles.decodeCustom(updated.customIntervalCardStyles)
             val cardStyle = IntervalCardStyles.normalizeId(
@@ -184,7 +154,6 @@ object AppSettingsStore {
                 putString("customIntervalCardStyles", customCardStylesJson)
                 putBoolean("videoLoopEnabled", updated.videoLoopEnabled)
                 putBoolean("videoPauseOnTimerPause", updated.videoPauseOnTimerPause)
-                putString("editorIntervalLayout", intervalLayout)
                 putString("musicUri", updated.musicUri)
                 putBoolean("onboardingCompleted", updated.onboardingCompleted)
                 putBoolean("legalConsentAccepted", updated.legalConsentAccepted)
@@ -198,7 +167,6 @@ object AppSettingsStore {
             mutableSettings.value = updated.copy(
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
                 customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0),
-                editorIntervalLayout = intervalLayout,
                 theme = theme,
                 intervalCardStyle = cardStyle,
                 customIntervalCardStyles = customCardStylesJson
@@ -230,9 +198,6 @@ object AppSettingsStore {
             customIntervalCardStyles = IntervalCardStyles.encodeCustom(customCardStyles),
             videoLoopEnabled = prefs.getBoolean("videoLoopEnabled", true),
             videoPauseOnTimerPause = prefs.getBoolean("videoPauseOnTimerPause", false),
-            editorIntervalLayout = normalizeEditorIntervalLayout(
-                prefs.getString("editorIntervalLayout", EDITOR_INTERVAL_LAYOUT_COMPACT)
-            ),
             musicUri = prefs.getString("musicUri", null),
             onboardingCompleted = prefs.getBoolean("onboardingCompleted", false),
             legalConsentAccepted = prefs.getBoolean("legalConsentAccepted", false),

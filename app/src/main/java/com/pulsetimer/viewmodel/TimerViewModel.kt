@@ -29,9 +29,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -73,25 +70,12 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            dao.getAllTemplates().first()
+            dao.getAllTemplatesOnce()
             _templatesLoaded.value = true
         }
     }
 
     val sessionLogs: StateFlow<List<SessionLogEntity>> = dao.getAllSessionLogs()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private val selectedTemplateId = MutableStateFlow<Long?>(null)
-
-    val selectedTemplate: StateFlow<TemplateEntity?> = selectedTemplateId
-        .combine(templates) { id, list -> list.find { it.id == id } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val selectedTemplateIntervals: StateFlow<List<IntervalEntity>> = selectedTemplateId
-        .flatMapLatest { id ->
-            if (id != null) dao.getIntervalsByTemplateId(id) else flowOf(emptyList())
-        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
@@ -124,15 +108,9 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     private val duplicatedIntervalIds = Channel<Long>(Channel.BUFFERED)
     val duplicatedIntervalCommands: Flow<Long> = duplicatedIntervalIds.receiveAsFlow()
 
-    fun selectTemplate(id: Long) { selectedTemplateId.value = id }
-
-    fun clearSelectedTemplate() { selectedTemplateId.value = null }
-
     /**
      * Интервалы конкретной тренировки для главного экрана.
      *
-     * Отдельный Flow, а не [selectedTemplateIntervals]: редактор держит своё
-     * «выбранное» состояние, и главный экран не должен его перебивать.
      * `null` — тренировки ещё нет (пустой список), Flow всё равно нужен:
      * `collectAsStateWithLifecycle` не умеет работать с nullable-источником.
      */
@@ -150,7 +128,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun hasIntervals(templateId: Long): Boolean {
         return try {
-            dao.getIntervalsByTemplateId(templateId).first().isNotEmpty()
+            dao.getIntervalsByTemplateIdOnce(templateId).isNotEmpty()
         } catch (e: Exception) {
             false
         }
@@ -180,47 +158,8 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { dao.deleteTemplate(template) }
     }
 
-    /**
-     * Перемещение тренировки по списку на одну позицию: `-1` — выше, `+1` — ниже.
-     *
-     * Список из БД уже отсортирован «сверху вниз» (`sortOrder DESC`), поэтому
-     * индексы в нём и есть визуальный порядок. После обмена нумерация
-     * нормализуется в диапазон `0..n-1` — иначе значения росли бы при каждом
-     * перемещении и рано или поздно переполнили бы Int.
-     */
-    fun moveTemplate(templateId: Long, direction: Int) {
-        if (direction != -1 && direction != 1) return
-        viewModelScope.launch {
-            val orderedTemplates = dao.getAllTemplates().first().toMutableList()
-            val currentIndex = orderedTemplates.indexOfFirst { it.id == templateId }
-            val targetIndex = currentIndex + direction
-            if (currentIndex == -1 || targetIndex !in orderedTemplates.indices) return@launch
-
-            val movedTemplate = orderedTemplates.removeAt(currentIndex)
-            orderedTemplates.add(targetIndex, movedTemplate)
-            val lastOrder = orderedTemplates.lastIndex
-            dao.reorderTemplates(
-                orderedTemplates.mapIndexed { index, template ->
-                    template.copy(sortOrder = lastOrder - index)
-                }
-            )
-        }
-    }
-
     fun updateTemplate(template: TemplateEntity) {
         viewModelScope.launch { dao.updateTemplate(template) }
-    }
-
-    fun updateTemplateDetails(templateId: Long, name: String, description: String) {
-        viewModelScope.launch {
-            val template = dao.getTemplateById(templateId).first() ?: return@launch
-            dao.updateTemplate(
-                template.copy(
-                    name = name.trim().ifEmpty { template.name },
-                    description = description.trim()
-                )
-            )
-        }
     }
 
     /**
@@ -283,7 +222,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         if (fromIndex == toIndex) return
         viewModelScope.launch {
             intervalOrderMutex.withLock {
-                val ordered = dao.getIntervalsByTemplateId(templateId).first()
+                val ordered = dao.getIntervalsByTemplateIdOnce(templateId)
                 val reordered = moveInterval(ordered, fromIndex, toIndex)
                 if (reordered == ordered) return@withLock
                 dao.reorderIntervals(reordered)
@@ -310,7 +249,7 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun duplicateInterval(templateId: Long, intervalId: Long) {
         viewModelScope.launch {
-            val source = dao.getIntervalsByTemplateId(templateId).first()
+            val source = dao.getIntervalsByTemplateIdOnce(templateId)
                 .firstOrNull { it.id == intervalId } ?: return@launch
 
             // Имя не меняется: копия выглядит так же, как источник, и не

@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -57,7 +58,6 @@ import com.pulsetimer.ui.theme.PulseTimerTheme
 import com.pulsetimer.ui.tutorial.CoachMarkOverlay
 import com.pulsetimer.ui.tutorial.TutorialController
 import com.pulsetimer.viewmodel.TimerViewModel
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
         // построением первого кадра, а `getDatabase` — синглтон, поэтому
         // ViewModel получит уже открытый инстанс. Ошибку глотаем: реальный
         // показ данных всё равно идёт своим путём и обработает её сам.
-        CoroutineScope(Dispatchers.IO).launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 AppDatabase.getDatabase(applicationContext).timerDao().getAllTemplatesOnce()
             }

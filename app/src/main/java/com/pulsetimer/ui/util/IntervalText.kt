@@ -1,5 +1,6 @@
 package com.pulsetimer.ui.util
 
+import com.pulsetimer.data.backup.pluralRu
 import com.pulsetimer.data.entity.IntervalEntity
 
 /**
@@ -23,18 +24,7 @@ fun formatIntervalDuration(seconds: Int): String {
 /** Сводка под карточкой и в модалке: «5 интервалов · 1 мин 20 с». */
 fun intervalSummary(intervals: List<IntervalEntity>): String {
     val total = intervals.sumOf { it.durationSeconds }
-    return "${intervals.size} ${intervalsWord(intervals.size)} · " +
-        formatIntervalDuration(total)
-}
-
-/** Русская форма слова «интервал» для счётчика. */
-fun intervalsWord(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> "интервалов"
-        mod10 == 1 -> "интервал"
-        mod10 in 2..4 -> "интервала"
-        else -> "интервалов"
-    }
+    return "${intervals.size} " +
+        pluralRu(intervals.size, "интервал", "интервала", "интервалов") +
+        " · " + formatIntervalDuration(total)
 }

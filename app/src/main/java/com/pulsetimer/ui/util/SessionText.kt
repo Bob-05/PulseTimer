@@ -24,10 +24,6 @@ fun sessionStatusShort(log: SessionLogEntity): String = when {
     else -> "остановлена"
 }
 
-/** Дата и время в привычном формате: `04.12.2026 18:40`. */
-fun formatTimestamp(timestamp: Long): String =
-    DateFormat.format("dd.MM.yyyy HH:mm", Date(timestamp)).toString()
-
 /** Дата и время без года в строке истории: `04.12 · 18:40`. */
 fun formatShortTimestamp(timestamp: Long): String =
     DateFormat.format("dd.MM · HH:mm", Date(timestamp)).toString()

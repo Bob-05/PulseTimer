@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pulsetimer.data.backup.pluralRu
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.PulseChip
 import com.pulsetimer.ui.component.PulseDialog
@@ -114,7 +114,11 @@ fun HistoryScreen(
             .navigationBarsPadding()
     ) {
         HistoryHeader(
-            subtitle = if (logs.isEmpty()) null else "${logs.size} записей",
+            subtitle = if (logs.isEmpty()) {
+                null
+            } else {
+                "${logs.size} ${pluralRu(logs.size, "запись", "записи", "записей")}"
+            },
             onBack = onBack,
             onClear = if (logs.isEmpty()) null else ({ pendingClear = true })
         )

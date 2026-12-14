@@ -50,7 +50,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -277,7 +276,7 @@ class TimerService : Service() {
                 coroutineScope {
                     val templateDeferred = async {
                         try {
-                            dao.getTemplateById(templateId).first()
+                            dao.getTemplateByIdOnce(templateId)
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed to load template $templateId", e)
                             null
@@ -285,7 +284,7 @@ class TimerService : Service() {
                     }
                     val intervalsDeferred = async {
                         try {
-                            dao.getIntervalsByTemplateId(templateId).first()
+                            dao.getIntervalsByTemplateIdOnce(templateId)
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed to load intervals for template $templateId", e)
                             emptyList()

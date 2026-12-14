@@ -106,6 +106,7 @@ import com.pulsetimer.ui.util.supportPulseRingAlpha
 import com.pulsetimer.ui.util.supportPulseRingScale
 import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.util.releasePersistedUri
+import com.pulsetimer.util.takePersistedUri
 import com.pulsetimer.viewmodel.BackupUiState
 import com.pulsetimer.viewmodel.TimerViewModel
 import java.text.SimpleDateFormat
@@ -211,15 +212,7 @@ private fun animationLabel(value: String): String =
 private fun historySubtitle(logs: List<SessionLogEntity>): String {
     if (logs.isEmpty()) return "Записей пока нет"
     val last = DateFormat.format("dd.MM", Date(logs.first().startedAt))
-    return "${logs.size} ${recordsWord(logs.size)} · последняя $last"
-}
-
-/** Согласование слова «запись» с числом записей. */
-private fun recordsWord(count: Int): String = when {
-    count % 100 in 11..14 -> "записей"
-    count % 10 == 1 -> "запись"
-    count % 10 in 2..4 -> "записи"
-    else -> "записей"
+    return "${logs.size} ${pluralRu(logs.size, "запись", "записи", "записей")} · последняя $last"
 }
 
 /**
@@ -447,50 +440,41 @@ fun SettingsScreen(
     val audioPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                val previous = settings.musicUri
-                // Промежуточный выбор освобождаем сразу, но сохранённый URI не
-                // трогаем: пользователь ещё может нажать «Отмена».
-                if (previous != savedSettings.musicUri) {
-                    releasePersistedUri(context, previous, keep = uri.toString())
-                }
-                applyChange(settings.copy(musicUri = uri.toString()))
-            } catch (error: SecurityException) {
-                Toast.makeText(
-                    context,
-                    "Не удалось сохранить доступ к аудиофайлу",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (!takePersistedUri(context, uri)) {
+            Toast.makeText(
+                context,
+                "Не удалось сохранить доступ к аудиофайлу",
+                Toast.LENGTH_LONG
+            ).show()
+            return@rememberLauncherForActivityResult
         }
+        val previous = settings.musicUri
+        // Промежуточный выбор освобождаем сразу, но сохранённый URI не
+        // трогаем: пользователь ещё может нажать «Отмена».
+        if (previous != savedSettings.musicUri) {
+            releasePersistedUri(context, previous, keep = uri.toString())
+        }
+        applyChange(settings.copy(musicUri = uri.toString()))
     }
 
     val signalPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-            pendingSignal = PendingSignal(
-                uri = uri,
-                initialStartMs = 0,
-                isReplacement = true
-            )
-        } catch (error: SecurityException) {
+        if (!takePersistedUri(context, uri)) {
             Toast.makeText(
                 context,
                 "Не удалось сохранить доступ к аудиофайлу",
                 Toast.LENGTH_LONG
             ).show()
+            return@rememberLauncherForActivityResult
         }
+        pendingSignal = PendingSignal(
+            uri = uri,
+            initialStartMs = 0,
+            isReplacement = true
+        )
     }
 
     var localVolume by remember(settings.soundVolume) {
@@ -922,7 +906,7 @@ fun SettingsScreen(
                     PulseRow(
                         title = "Стиль карточек интервала",
                         subtitle = "${currentCardStyle.name} · " +
-                            "${IntervalCardStyles.all(customCardStyles).size} вариантов",
+                            "${IntervalCardStyles.builtIn.size + customCardStyles.size} вариантов",
                         onClick = { cardStyleModalOpen = true },
                         trailing = {
                             SettingsAction(
