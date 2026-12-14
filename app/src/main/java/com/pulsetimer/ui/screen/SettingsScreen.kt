@@ -934,8 +934,8 @@ fun SettingsScreen(
                     // Черновик настроек открытие ссылки не трогает: пользователь
                     // возвращается из браузера в тот же экран с теми же правками.
                     PulseRow(
-                        title = "Поддержать разработчика",
-                        subtitle = "Добровольно · откроется страница CloudTips в браузере",
+                        title = "Поддержка проекта",
+                        subtitle = "Поблагодарить автора и помочь развитию",
                         onClick = ::openSupport,
                         trailing = {
                             SettingsAction(text = "Поддержать", onClick = ::openSupport)
