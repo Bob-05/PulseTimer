@@ -17,8 +17,14 @@ data class AppSettings(
     val customSignalStartMs: Int = 0,
     val vibrationEnabled: Boolean = true,
     val vibrationProfile: String = "SPORT",
-    /** Тема приложения: [THEME_LIGHT] или [THEME_DARK]. */
+    /** Тема приложения: [THEME_LIGHT], [THEME_DARK] или [THEME_SYSTEM]. */
     val theme: String = THEME_DARK,
+    /**
+     * Применять правки в настройках приложения, тренировки и интервала сразу,
+     * без кнопки «Сохранить». Выключенный флаг возвращает черновик с
+     * «Отмена» / «Сохранить».
+     */
+    val autoSaveEnabled: Boolean = true,
     val animatedBackgrounds: Boolean = true,
     val intervalAnimation: String = "SLIDE",
     /**
@@ -80,17 +86,20 @@ fun normalizeEditorIntervalLayout(raw: String?): String =
 /**
  * Значения ключа `theme`.
  *
- * Тем две: светлая и тёмная. OLED-тема удалена — графитовый фон из макетов
- * (`#15171B`) закрывает тот же сценарий, а третья схема только удваивала
- * проверки. Старые значения (`OLED`, `GRAY`, `CUSTOM`) приводятся к
- * [THEME_DARK], чтобы обновление не сбрасывало выбор пользователя.
+ * Палитр по-прежнему две — светлая и тёмная; [THEME_SYSTEM] не добавляет
+ * третью схему, а выбирает одну из них по системной настройке. OLED-тема
+ * удалена — графитовый фон из макетов (`#15171B`) закрывает тот же сценарий.
+ * Старые значения (`OLED`, `GRAY`, `CUSTOM`) приводятся к [THEME_DARK], чтобы
+ * обновление не сбрасывало выбор пользователя.
  */
 const val THEME_LIGHT = "LIGHT"
 const val THEME_DARK = "DARK"
+const val THEME_SYSTEM = "SYSTEM"
 
-/** Приводит значение ключа `theme` к одной из двух поддерживаемых тем. */
+/** Приводит значение ключа `theme` к одной из поддерживаемых тем. */
 fun normalizeTheme(raw: String?): String = when (raw?.uppercase()) {
     THEME_LIGHT -> THEME_LIGHT
+    THEME_SYSTEM -> THEME_SYSTEM
     else -> THEME_DARK
 }
 
@@ -154,6 +163,7 @@ object AppSettingsStore {
                 putBoolean("vibrationEnabled", updated.vibrationEnabled)
                 putString("vibrationProfile", updated.vibrationProfile)
                 putString("theme", theme)
+                putBoolean("autoSaveEnabled", updated.autoSaveEnabled)
                 putBoolean("animatedBackgrounds", updated.animatedBackgrounds)
                 putString("intervalAnimation", updated.intervalAnimation)
                 putString("editorIntervalLayout", intervalLayout)
@@ -186,6 +196,7 @@ object AppSettingsStore {
         vibrationEnabled = prefs.getBoolean("vibrationEnabled", true),
         vibrationProfile = prefs.getString("vibrationProfile", "SPORT") ?: "SPORT",
         theme = normalizeTheme(prefs.getString("theme", THEME_DARK)),
+        autoSaveEnabled = prefs.getBoolean("autoSaveEnabled", true),
         animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
         intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
         editorIntervalLayout = normalizeEditorIntervalLayout(

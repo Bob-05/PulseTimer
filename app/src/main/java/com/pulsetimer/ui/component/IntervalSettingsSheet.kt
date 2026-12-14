@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import com.pulsetimer.ui.theme.normalizeIntervalColorHex
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.util.takePersistedUri
+import kotlinx.coroutines.delay
 
 /** Высота сегмента внутри трека и пресетов длительности — из макета. */
 private val INTERVAL_SEGMENT_HEIGHT = 44.dp
@@ -90,28 +92,40 @@ private fun kindOf(colorHex: String): IntervalKind? =
 /**
  * Настройки выбранного интервала по макетам `128:1543` и `128:3791`.
  *
- * Всё копится в черновике: «Отмена» и закрытие окна не пишут в базу.
- * Медиа-файлы получают persistable-доступ сразу, поэтому при отмене разрешение
- * на новый файл освобождается, а исходное остаётся.
+ * @param autoSave применять правки сразу, без «Сохранить». Текстовые поля и
+ *   степпер пишутся с паузой [SHEET_AUTOSAVE_DEBOUNCE_MILLIS], а закрытие листа
+ *   дописывает отложенное. При выключенном флаге правки копятся в черновике:
+ *   «Отмена» и закрытие окна в базу не пишут.
  *
- * Название и длительность проверяются до сохранения: пустое название или
- * значение вне 1…3600 секунд не сохраняются, кнопка «Сохранить» неактивна,
- * а поле получает рамку 2 dp и подпись 12 Bold.
+ * Название и длительность проверяются: пустое название или значение вне
+ * 1…3600 секунд не сохраняются — в черновике кнопка «Сохранить» неактивна, а
+ * поле получает рамку 2 dp и подпись 12 Bold; при автосохранении невалидный
+ * ввод просто не затирает последнее сохранённое значение.
+ *
+ * Медиа-файлы получают persistable-доступ сразу, поэтому при отмене разрешение
+ * на новый файл освобождается, а сохранённое остаётся.
  */
 @Composable
 fun IntervalSettingsSheet(
     interval: IntervalEntity,
+    autoSave: Boolean,
     onSave: (IntervalEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.pulseColors
     val intervalId = interval.id
-    var draft by remember(intervalId) {
+    // Последнее сохранённое состояние — база для черновика и освобождения URI.
+    val initial = remember(intervalId) {
         // Старый яркий цвет приводим к палитре эталона сразу: иначе ни один
         // свотч в выборе цвета не выглядел бы выбранным.
-        mutableStateOf(interval.copy(colorHex = normalizeIntervalColorHex(interval.colorHex)))
+        interval.copy(
+            name = interval.name.trim(),
+            colorHex = normalizeIntervalColorHex(interval.colorHex)
+        )
     }
+    var saved by remember(intervalId) { mutableStateOf(initial) }
+    var draft by remember(intervalId) { mutableStateOf(initial) }
     var durationText by remember(intervalId) {
         mutableStateOf(interval.durationSeconds.toString())
     }
@@ -132,7 +146,7 @@ fun IntervalSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.backgroundValue
-        if (previous != interval.backgroundValue) {
+        if (previous != saved.backgroundValue) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(backgroundType = "CUSTOM_IMAGE", backgroundValue = uri.toString())
@@ -146,7 +160,7 @@ fun IntervalSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.backgroundValue
-        if (previous != interval.backgroundValue) {
+        if (previous != saved.backgroundValue) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(backgroundType = "VIDEO", backgroundValue = uri.toString())
@@ -160,52 +174,93 @@ fun IntervalSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.audioUri
-        if (previous != interval.audioUri) {
+        if (previous != saved.audioUri) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(audioUri = uri.toString())
     }
 
-    /** Возврат к исходным URI: выбранный в черновике файл больше не нужен. */
-    fun discardDraftUris() {
-        if (draft.backgroundValue != interval.backgroundValue) {
-            releasePersistedUri(context, draft.backgroundValue, keep = interval.backgroundValue)
+    /**
+     * Черновик, готовый к записи: невалидные название или длительность не
+     * затирают последнее сохранённое значение.
+     */
+    fun cleaned(entity: IntervalEntity): IntervalEntity {
+        val parsed = durationText.toIntOrNull()
+        val duration = if (parsed != null && parsed in 1..3600) {
+            parsed
+        } else {
+            saved.durationSeconds
         }
-        if (draft.audioUri != interval.audioUri) {
-            releasePersistedUri(context, draft.audioUri, keep = interval.audioUri)
+        return entity.copy(
+            name = entity.name.trim().ifEmpty { saved.name },
+            durationSeconds = duration
+        )
+    }
+
+    /** Записывает чистовик в базу и освобождает заменённые файлы. */
+    fun persist(entity: IntervalEntity) {
+        val cleaned = cleaned(entity)
+        if (cleaned == saved) return
+        if (saved.backgroundValue != cleaned.backgroundValue) {
+            releasePersistedUri(context, saved.backgroundValue, keep = cleaned.backgroundValue)
+        }
+        if (saved.audioUri != cleaned.audioUri) {
+            releasePersistedUri(context, saved.audioUri, keep = cleaned.audioUri)
+        }
+        saved = cleaned
+        onSave(cleaned)
+    }
+
+    /** Возврат к сохранённым URI: выбранный в черновике файл больше не нужен. */
+    fun discardDraftUris() {
+        if (draft.backgroundValue != saved.backgroundValue) {
+            releasePersistedUri(context, draft.backgroundValue, keep = saved.backgroundValue)
+        }
+        if (draft.audioUri != saved.audioUri) {
+            releasePersistedUri(context, draft.audioUri, keep = saved.audioUri)
         }
     }
 
-    fun cancel() {
-        discardDraftUris()
+    /** Закрытие: в автосохранении дописывает отложенную правку, в черновике — отменяет. */
+    fun close() {
+        if (autoSave) {
+            persist(draft)
+        } else {
+            discardDraftUris()
+        }
         onDismiss()
     }
 
-    fun save() {
+    fun saveDraft() {
         val parsedSeconds = durationText.toIntOrNull()
         if (!nameValid || parsedSeconds == null || parsedSeconds !in 1..3600) return
-        val cleaned = draft.copy(
-            name = draft.name.trim(),
-            durationSeconds = parsedSeconds
-        )
-        if (cleaned.backgroundValue != interval.backgroundValue) {
-            releasePersistedUri(context, interval.backgroundValue, keep = cleaned.backgroundValue)
-        }
-        if (cleaned.audioUri != interval.audioUri) {
-            releasePersistedUri(context, interval.audioUri, keep = cleaned.audioUri)
-        }
-        onSave(cleaned)
+        persist(draft)
+        onDismiss()
+    }
+
+    LaunchedEffect(draft, durationText, autoSave) {
+        if (!autoSave) return@LaunchedEffect
+        delay(SHEET_AUTOSAVE_DEBOUNCE_MILLIS)
+        persist(draft)
     }
 
     PulseTimerModal(
         title = "Настройки интервала",
-        onDismiss = ::cancel,
+        onDismiss = ::close,
         footer = {
-            ModalFooter(
-                onCancel = ::cancel,
-                onSave = ::save,
-                saveEnabled = canSave
-            )
+            if (autoSave) {
+                ModalFooter(
+                    onCancel = null,
+                    onSave = ::close,
+                    saveLabel = "Готово"
+                )
+            } else {
+                ModalFooter(
+                    onCancel = ::close,
+                    onSave = ::saveDraft,
+                    saveEnabled = canSave
+                )
+            }
         }
     ) {
         Column(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import com.pulsetimer.ui.theme.resolveIconKey
 import com.pulsetimer.ui.util.areSegmentsTwoRows
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.util.takePersistedUri
+import kotlinx.coroutines.delay
 
 /** Секции листа: карточка 18 с отступом 16 и зазором 12. */
 private val WORKOUT_SECTION_PADDING = 16.dp
@@ -61,18 +63,26 @@ private val VIBRATION_PROFILES = listOf(
  * сегментами. Блока «Порядок карточек» здесь больше нет — порядок задаётся
  * перетаскиванием карточек на главном экране.
  *
- * Всё копится в черновике: «Отмена» и закрытие окна не пишут в базу. Файлы
- * получают persistable-доступ сразу, поэтому при отмене разрешение на новый
- * файл освобождается, а исходное остаётся.
+ * @param autoSave применять правки сразу, без «Сохранить». Текстовые поля
+ *   пишутся с паузой [SHEET_AUTOSAVE_DEBOUNCE_MILLIS], чтобы набор названия не
+ *   давал UPDATE на каждую букву; закрытие листа дописывает отложенное. При
+ *   выключенном флаге правки копятся в черновике: «Отмена» и закрытие окна в
+ *   базу не пишут.
+ *
+ * Файлы получают persistable-доступ сразу, поэтому при отмене разрешение на
+ * новый файл освобождается, а сохранённое остаётся.
  */
 @Composable
 fun WorkoutSettingsSheet(
     template: TemplateEntity,
+    autoSave: Boolean,
     onSave: (TemplateEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val templateId = template.id
+    // Последнее сохранённое состояние — база для черновика и освобождения URI.
+    var saved by remember(templateId) { mutableStateOf(template) }
     var draft by remember(templateId) { mutableStateOf(template) }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -84,7 +94,7 @@ fun WorkoutSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.backgroundValue
-        if (previous != template.backgroundValue) {
+        if (previous != saved.backgroundValue) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(backgroundType = "CUSTOM_IMAGE", backgroundValue = uri.toString())
@@ -98,7 +108,7 @@ fun WorkoutSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.backgroundValue
-        if (previous != template.backgroundValue) {
+        if (previous != saved.backgroundValue) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(backgroundType = "VIDEO", backgroundValue = uri.toString())
@@ -112,47 +122,77 @@ fun WorkoutSettingsSheet(
             return@rememberLauncherForActivityResult
         }
         val previous = draft.audioUri
-        if (previous != template.audioUri) {
+        if (previous != saved.audioUri) {
             releasePersistedUri(context, previous, keep = uri.toString())
         }
         draft = draft.copy(audioUri = uri.toString())
     }
 
-    /** Возврат к исходным URI: выбранный в черновике файл больше не нужен. */
-    fun discardDraftUris() {
-        if (draft.backgroundValue != template.backgroundValue) {
-            releasePersistedUri(context, draft.backgroundValue, keep = template.backgroundValue)
+    /** Черновик, готовый к записи: пустое название не затирает сохранённое. */
+    fun cleaned(entity: TemplateEntity): TemplateEntity = entity.copy(
+        name = entity.name.trim().ifEmpty { saved.name },
+        description = entity.description.trim()
+    )
+
+    /** Записывает чистовик в базу и освобождает заменённые файлы. */
+    fun persist(entity: TemplateEntity) {
+        val cleaned = cleaned(entity)
+        if (cleaned == saved) return
+        // Исходные файлы, которые заменили или сбросили, больше не нужны.
+        if (saved.backgroundValue != cleaned.backgroundValue) {
+            releasePersistedUri(context, saved.backgroundValue, keep = cleaned.backgroundValue)
         }
-        if (draft.audioUri != template.audioUri) {
-            releasePersistedUri(context, draft.audioUri, keep = template.audioUri)
+        if (saved.audioUri != cleaned.audioUri) {
+            releasePersistedUri(context, saved.audioUri, keep = cleaned.audioUri)
+        }
+        saved = cleaned
+        onSave(cleaned)
+    }
+
+    /** Возврат к сохранённым URI: выбранный в черновике файл больше не нужен. */
+    fun discardDraftUris() {
+        if (draft.backgroundValue != saved.backgroundValue) {
+            releasePersistedUri(context, draft.backgroundValue, keep = saved.backgroundValue)
+        }
+        if (draft.audioUri != saved.audioUri) {
+            releasePersistedUri(context, draft.audioUri, keep = saved.audioUri)
         }
     }
 
-    fun cancel() {
-        discardDraftUris()
+    /** Закрытие: в автосохранении дописывает отложенную правку, в черновике — отменяет. */
+    fun close() {
+        if (autoSave) {
+            persist(draft)
+        } else {
+            discardDraftUris()
+        }
         onDismiss()
     }
 
-    fun save() {
-        val cleaned = draft.copy(
-            name = draft.name.trim().ifEmpty { template.name },
-            description = draft.description.trim()
-        )
-        // Исходные файлы, которые заменили или сбросили, больше не нужны.
-        if (cleaned.backgroundValue != template.backgroundValue) {
-            releasePersistedUri(context, template.backgroundValue, keep = cleaned.backgroundValue)
-        }
-        if (cleaned.audioUri != template.audioUri) {
-            releasePersistedUri(context, template.audioUri, keep = cleaned.audioUri)
-        }
-        onSave(cleaned)
+    fun saveDraft() {
+        persist(draft)
+        onDismiss()
+    }
+
+    LaunchedEffect(draft, autoSave) {
+        if (!autoSave) return@LaunchedEffect
+        delay(SHEET_AUTOSAVE_DEBOUNCE_MILLIS)
+        persist(draft)
     }
 
     PulseTimerModal(
         title = "Настройки тренировки",
-        onDismiss = ::cancel,
+        onDismiss = ::close,
         footer = {
-            ModalFooter(onCancel = ::cancel, onSave = ::save)
+            if (autoSave) {
+                ModalFooter(
+                    onCancel = null,
+                    onSave = ::close,
+                    saveLabel = "Готово"
+                )
+            } else {
+                ModalFooter(onCancel = ::close, onSave = ::saveDraft)
+            }
         }
     ) {
         Column(

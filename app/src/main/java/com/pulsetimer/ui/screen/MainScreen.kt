@@ -225,6 +225,7 @@ private fun MainScreenContent(
     onSettingsClick: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
+    val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(pageCount = { templates.size })
@@ -665,10 +666,8 @@ private fun MainScreenContent(
 
     WorkoutSettingsTemplateHost(
         template = workoutSettingsTemplate,
-        onSave = { updated ->
-            viewModel.updateTemplate(updated)
-            workoutSettingsTemplate = null
-        },
+        autoSave = settings.autoSaveEnabled,
+        onSave = viewModel::updateTemplate,
         onDismiss = { workoutSettingsTemplate = null }
     )
 
@@ -676,7 +675,6 @@ private fun MainScreenContent(
     // интервала открываются вторым уровнем в том же окне.
     val sheetTemplate = intervalsTemplate
     if (sheetTemplate != null) {
-        val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
         val sheetIntervals by remember(sheetTemplate.id) {
             viewModel.intervalsForTemplate(sheetTemplate.id)
         }.collectAsStateWithLifecycle(emptyList())
@@ -736,10 +734,8 @@ private fun MainScreenContent(
     editingInterval?.let { interval ->
         IntervalSettingsSheet(
             interval = interval,
-            onSave = { updated ->
-                viewModel.updateInterval(updated)
-                editingInterval = null
-            },
+            autoSave = settings.autoSaveEnabled,
+            onSave = viewModel::updateInterval,
             onDismiss = { editingInterval = null }
         )
     }
@@ -796,12 +792,14 @@ private fun MainScreenContent(
 @Composable
 private fun WorkoutSettingsTemplateHost(
     template: TemplateEntity?,
+    autoSave: Boolean,
     onSave: (TemplateEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val current = template ?: return
     WorkoutSettingsSheet(
         template = current,
+        autoSave = autoSave,
         onSave = onSave,
         onDismiss = onDismiss
     )

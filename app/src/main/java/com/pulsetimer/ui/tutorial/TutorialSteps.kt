@@ -296,8 +296,8 @@ object TutorialSteps {
             targetKey = TutorialTargets.SETTINGS_APP_GROUP,
             icon = TutorialIcon.APPEARANCE,
             title = "Внешний вид",
-            text = "Тема приложения (светлая или тёмная), анимированные фоны " +
-                "и один из 7 переходов между интервалами."
+            text = "Тема приложения (светлая, тёмная или системная), анимированные " +
+                "фоны и один из 7 переходов между интервалами."
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_WORKOUT_GROUP,

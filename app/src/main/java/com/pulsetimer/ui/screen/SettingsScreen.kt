@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +67,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pulsetimer.data.AppSettings
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
+import com.pulsetimer.data.THEME_SYSTEM
 import com.pulsetimer.data.backup.pluralRu
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
@@ -217,9 +221,11 @@ private fun recordsWord(count: Int): String = when {
  * «Настройки приложения» (макеты `128:1719` / `128:1832`).
  *
  * Экран, а не модалка: отсюда уходят в историю, онбординг и документы, поэтому
- * нужны системный «Назад» и глубокая навигация. Правки копятся в черновике и
- * попадают в настройки только по «Сохранить»; «Отмена», системный «Назад» и
- * уход по ссылкам освобождают выбранные файлы.
+ * нужны системный «Назад» и глубокая навигация. При включённом автосохранении
+ * каждая правка сразу уходит в настройки, а «Готово» только закрывает экран.
+ * При выключенном — правки копятся в черновике и попадают в настройки только
+ * по «Сохранить»; «Отмена», системный «Назад» и уход по ссылкам освобождают
+ * выбранные файлы.
  */
 @Composable
 fun SettingsScreen(
@@ -233,8 +239,42 @@ fun SettingsScreen(
     val context = LocalContext.current
     val colors = MaterialTheme.pulseColors
 
-    val originalSettings = remember { AppSettingsStore.settings.value }
-    var settings by remember { mutableStateOf(originalSettings) }
+    // Последнее сохранённое состояние — база для черновика и освобождения URI.
+    // Отдельное состояние, а не AppSettingsStore.settings: при выключенном
+    // автосохранении правки не должны попадать в стор до «Сохранить».
+    var savedSettings by remember { mutableStateOf(AppSettingsStore.settings.value) }
+    var settings by remember { mutableStateOf(savedSettings) }
+    // Флаг читается из сохранённого состояния: переключатель «Автосохранение»
+    // срабатывает сразу, а его выключение начинает копить черновик.
+    val autoSave = savedSettings.autoSaveEnabled
+
+    /** Пишет настройки в стор и освобождает заменённые файлы. */
+    fun persist(before: AppSettings, updated: AppSettings) {
+        AppSettingsStore.update { updated }
+        if (before.musicUri != updated.musicUri) {
+            releasePersistedUri(context, before.musicUri, keep = updated.musicUri)
+        }
+        if (before.customSignalUri != updated.customSignalUri) {
+            releasePersistedUri(
+                context,
+                before.customSignalUri,
+                keep = updated.customSignalUri
+            )
+        }
+        savedSettings = updated
+    }
+
+    /**
+     * Применяет правку. При автосохранении она сразу уходит в стор, иначе
+     * копится в черновике до «Сохранить».
+     */
+    fun applyChange(updated: AppSettings) {
+        val before = settings
+        settings = updated
+        if (autoSave) {
+            persist(before, updated)
+        }
+    }
 
     // Обучение по настройкам — один раз, при первом заходе после основного
     // обучения на главном экране.
@@ -247,6 +287,7 @@ fun SettingsScreen(
             AppSettingsStore.update { it.copy(settingsTutorialCompleted = true) }
             // Флаг живёт вне черновика: если его не повторить здесь, «Сохранить»
             // записал бы старое значение и обучение пошло бы по кругу.
+            savedSettings = savedSettings.copy(settingsTutorialCompleted = true)
             settings = settings.copy(settingsTutorialCompleted = true)
         },
         // Даём списку разложиться и отработать анимациям появления.
@@ -287,41 +328,31 @@ fun SettingsScreen(
     ) { uri -> if (uri != null) viewModel.prepareHistoryImport(uri) }
 
     /**
-     * Освобождает URI, выбранные в черновике, если они отличаются от исходных.
-     * Исходные файлы не трогаем — они всё ещё лежат в настройках.
+     * Освобождает URI, выбранные в черновике, если они отличаются от сохранённых.
+     * Сохранённые файлы не трогаем — они всё ещё лежат в настройках.
      */
     fun releaseDraftUris() {
-        if (settings.musicUri != originalSettings.musicUri) {
-            releasePersistedUri(context, settings.musicUri, keep = originalSettings.musicUri)
+        if (settings.musicUri != savedSettings.musicUri) {
+            releasePersistedUri(context, settings.musicUri, keep = savedSettings.musicUri)
         }
-        if (settings.customSignalUri != originalSettings.customSignalUri) {
+        if (settings.customSignalUri != savedSettings.customSignalUri) {
             releasePersistedUri(
                 context,
                 settings.customSignalUri,
-                keep = originalSettings.customSignalUri
+                keep = savedSettings.customSignalUri
             )
         }
     }
 
-    /** Закрытие без сохранения: возвращаем разрешения и уходим. */
-    fun discard() {
-        releaseDraftUris()
+    /** Закрытие: в автосохранении всё уже записано, в черновике — отпускаем файлы. */
+    fun closeOrDiscard() {
+        if (!autoSave) releaseDraftUris()
         onBack()
     }
 
     /** Сохранение черновика и освобождение заменённых исходных файлов. */
     fun save() {
-        AppSettingsStore.update { settings }
-        if (originalSettings.musicUri != settings.musicUri) {
-            releasePersistedUri(context, originalSettings.musicUri, keep = settings.musicUri)
-        }
-        if (originalSettings.customSignalUri != settings.customSignalUri) {
-            releasePersistedUri(
-                context,
-                originalSettings.customSignalUri,
-                keep = settings.customSignalUri
-            )
-        }
+        persist(savedSettings, settings)
         onBack()
     }
 
@@ -362,7 +393,8 @@ fun SettingsScreen(
 
     // Системный «Назад» — это отмена черновика, а не только popBackStack:
     // иначе выбранные в пикере файлы остались бы с разрешением на чтение.
-    BackHandler { discard() }
+    // При автосохранении отпускать нечего — просто закрываем экран.
+    BackHandler { closeOrDiscard() }
 
     var pendingSignal by remember { mutableStateOf<PendingSignal?>(null) }
     var toneMenuOpen by remember { mutableStateOf(false) }
@@ -416,12 +448,12 @@ fun SettingsScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
                 val previous = settings.musicUri
-                // Промежуточный выбор освобождаем сразу, но исходный URI не
+                // Промежуточный выбор освобождаем сразу, но сохранённый URI не
                 // трогаем: пользователь ещё может нажать «Отмена».
-                if (previous != originalSettings.musicUri) {
+                if (previous != savedSettings.musicUri) {
                     releasePersistedUri(context, previous, keep = uri.toString())
                 }
-                settings = settings.copy(musicUri = uri.toString())
+                applyChange(settings.copy(musicUri = uri.toString()))
             } catch (error: SecurityException) {
                 Toast.makeText(
                     context,
@@ -476,12 +508,15 @@ fun SettingsScreen(
                 lazyListScrollPlan(listState, ITEM_HELP)
         )
     }
+    // Действие обучения закрывает экран так же, как стрелка «назад»; ссылка
+    // на состояние нужна, чтобы «запомненная» карта видела актуальный режим.
+    val closeAction = rememberUpdatedState<() -> Unit>({ closeOrDiscard() })
     TutorialScreenTargets(
         registry = tutorial.targets,
         plans = tutorialPlans,
         // Стрелка «назад»: обучение возвращает пользователя к списку тренировок.
         actions = remember(onBack) {
-            mapOf(TutorialTargets.SETTINGS_BACK to ::discard)
+            mapOf(TutorialTargets.SETTINGS_BACK to { closeAction.value() })
         }
     )
 
@@ -492,7 +527,7 @@ fun SettingsScreen(
             .statusBarsPadding()
     ) {
         SettingsHeader(
-            onBack = ::discard,
+            onBack = ::closeOrDiscard,
             modifier = Modifier.tutorialTarget(
                 tutorial.targets,
                 TutorialTargets.SETTINGS_BACK
@@ -573,7 +608,7 @@ fun SettingsScreen(
             item {
                 ThemeTiles(
                     selected = settings.theme,
-                    onSelect = { value -> settings = settings.copy(theme = value) },
+                    onSelect = { value -> applyChange(settings.copy(theme = value)) },
                     modifier = Modifier.tutorialTarget(
                         tutorial.targets,
                         TutorialTargets.SETTINGS_APP_GROUP
@@ -596,7 +631,7 @@ fun SettingsScreen(
                             PulseSwitch(
                                 checked = settings.soundEnabled,
                                 onCheckedChange = { enabled ->
-                                    settings = settings.copy(soundEnabled = enabled)
+                                    applyChange(settings.copy(soundEnabled = enabled))
                                 }
                             )
                         }
@@ -608,7 +643,7 @@ fun SettingsScreen(
                             PulseSwitch(
                                 checked = settings.voiceEnabled,
                                 onCheckedChange = { enabled ->
-                                    settings = settings.copy(voiceEnabled = enabled)
+                                    applyChange(settings.copy(voiceEnabled = enabled))
                                 }
                             )
                         }
@@ -635,7 +670,7 @@ fun SettingsScreen(
                             value = localVolume,
                             onValueChange = { value -> localVolume = value },
                             onValueChangeFinished = {
-                                settings = settings.copy(soundVolume = localVolume)
+                                applyChange(settings.copy(soundVolume = localVolume))
                                 signalPreview.play(
                                     toneType = settings.toneType,
                                     customUri = settings.customSignalUri,
@@ -678,7 +713,7 @@ fun SettingsScreen(
                                     },
                                     onClick = {
                                         toneMenuOpen = false
-                                        settings = settings.copy(toneType = value)
+                                        applyChange(settings.copy(toneType = value))
                                         signalPreview.play(
                                             toneType = value,
                                             customUri = settings.customSignalUri,
@@ -736,18 +771,20 @@ fun SettingsScreen(
                                         toneMenuOpen = false
                                         val previous = settings.customSignalUri
                                         if (previous != null &&
-                                            previous != originalSettings.customSignalUri
+                                            previous != savedSettings.customSignalUri
                                         ) {
                                             releasePersistedUri(context, previous, keep = null)
                                         }
-                                        settings = settings.copy(
-                                            customSignalUri = null,
-                                            customSignalStartMs = 0,
-                                            toneType = if (settings.toneType == TONE_CUSTOM) {
-                                                "CLASSIC"
-                                            } else {
-                                                settings.toneType
-                                            }
+                                        applyChange(
+                                            settings.copy(
+                                                customSignalUri = null,
+                                                customSignalStartMs = 0,
+                                                toneType = if (settings.toneType == TONE_CUSTOM) {
+                                                    "CLASSIC"
+                                                } else {
+                                                    settings.toneType
+                                                }
+                                            )
                                         )
                                     }
                                 )
@@ -765,10 +802,10 @@ fun SettingsScreen(
                         } else {
                             {
                                 val previous = settings.musicUri
-                                if (previous != originalSettings.musicUri) {
+                                if (previous != savedSettings.musicUri) {
                                     releasePersistedUri(context, previous, keep = null)
                                 }
-                                settings = settings.copy(musicUri = null)
+                                applyChange(settings.copy(musicUri = null))
                             }
                         }
                     )
@@ -784,7 +821,7 @@ fun SettingsScreen(
                             PulseSwitch(
                                 checked = settings.vibrationEnabled,
                                 onCheckedChange = { enabled ->
-                                    settings = settings.copy(vibrationEnabled = enabled)
+                                    applyChange(settings.copy(vibrationEnabled = enabled))
                                 }
                             )
                         }
@@ -793,7 +830,7 @@ fun SettingsScreen(
                         options = VIBRATION_OPTIONS,
                         selected = settings.vibrationProfile,
                         onSelect = { value ->
-                            settings = settings.copy(vibrationProfile = value)
+                            applyChange(settings.copy(vibrationProfile = value))
                         },
                         height = 40.dp,
                         activeContainer = colors.accent,
@@ -805,13 +842,26 @@ fun SettingsScreen(
             item {
                 PulseSection(title = "Интерфейс") {
                     PulseRow(
+                        title = "Автосохранение",
+                        subtitle = "Применять изменения сразу, без «Сохранить»",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.autoSaveEnabled,
+                                onCheckedChange = { enabled ->
+                                    applyChange(settings.copy(autoSaveEnabled = enabled))
+                                }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    PulseRow(
                         title = "Анимированные фоны",
                         subtitle = "Отключите для экономии батареи",
                         trailing = {
                             PulseSwitch(
                                 checked = settings.animatedBackgrounds,
                                 onCheckedChange = { enabled ->
-                                    settings = settings.copy(animatedBackgrounds = enabled)
+                                    applyChange(settings.copy(animatedBackgrounds = enabled))
                                 }
                             )
                         }
@@ -849,7 +899,7 @@ fun SettingsScreen(
                                     },
                                     onClick = {
                                         animationMenuOpen = false
-                                        settings = settings.copy(intervalAnimation = value)
+                                        applyChange(settings.copy(intervalAnimation = value))
                                     }
                                 )
                             }
@@ -1033,7 +1083,11 @@ fun SettingsScreen(
             }
         }
 
-        SettingsFooter(onCancel = ::discard, onSave = ::save)
+        SettingsFooter(
+            onCancel = if (autoSave) null else ::closeOrDiscard,
+            onSave = if (autoSave) ::closeOrDiscard else ::save,
+            saveLabel = if (autoSave) "Готово" else "Сохранить"
+        )
     }
 
     // Выбор тренировок для экспорта: в файл попадут только отмеченные.
@@ -1075,18 +1129,20 @@ fun SettingsScreen(
             initialStartMs = pending.initialStartMs,
             onSave = { startMs ->
                 val previousUri = settings.customSignalUri
-                settings = settings.copy(
-                    customSignalUri = pending.uri.toString(),
-                    customSignalStartMs = startMs,
-                    toneType = TONE_CUSTOM
-                )
                 if (pending.isReplacement &&
                     previousUri != null &&
                     previousUri != pending.uri.toString() &&
-                    previousUri != originalSettings.customSignalUri
+                    previousUri != savedSettings.customSignalUri
                 ) {
                     releasePersistedUri(context, previousUri, keep = pending.uri.toString())
                 }
+                applyChange(
+                    settings.copy(
+                        customSignalUri = pending.uri.toString(),
+                        customSignalStartMs = startMs,
+                        toneType = TONE_CUSTOM
+                    )
+                )
                 pendingSignal = null
                 // Сразу дать пользователю услышать, что получилось.
                 playSignalPreview()
@@ -1344,7 +1400,7 @@ private fun rememberSupportPulseProgress(animationsEnabled: Boolean): () -> Floa
     return remember(progress) { { progress.value } }
 }
 
-/** Две плитки темы: превью 40, название 12, выбранная — рамка 2 dp. */
+/** Три плитки темы: превью 40, название 12, выбранная — рамка 2 dp. */
 @Composable
 private fun ThemeTiles(
     selected: String,
@@ -1358,20 +1414,34 @@ private fun ThemeTiles(
     ) {
         ThemeTile(
             label = "Светлая",
-            previewSurface = colors.themePreviewSurfaceLight,
-            previewAccent = colors.themePreviewAccentLight,
             selected = selected == THEME_LIGHT,
             onClick = { onSelect(THEME_LIGHT) },
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            ThemePreviewSwatch(
+                surface = colors.themePreviewSurfaceLight,
+                accent = colors.themePreviewAccentLight
+            )
+        }
         ThemeTile(
             label = "Тёмная",
-            previewSurface = colors.themePreviewSurfaceDark,
-            previewAccent = colors.themePreviewAccentDark,
             selected = selected == THEME_DARK,
             onClick = { onSelect(THEME_DARK) },
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            ThemePreviewSwatch(
+                surface = colors.themePreviewSurfaceDark,
+                accent = colors.themePreviewAccentDark
+            )
+        }
+        ThemeTile(
+            label = "Системная",
+            selected = selected == THEME_SYSTEM,
+            onClick = { onSelect(THEME_SYSTEM) },
+            modifier = Modifier.weight(1f)
+        ) {
+            SystemThemePreview()
+        }
     }
 }
 
@@ -1379,11 +1449,10 @@ private fun ThemeTiles(
 @Composable
 private fun ThemeTile(
     label: String,
-    previewSurface: Color,
-    previewAccent: Color,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    preview: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
     val shape = MaterialTheme.shapes.small
@@ -1400,29 +1469,7 @@ private fun ThemeTile(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clip(shape)
-                .background(previewSurface)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(previewAccent)
-            )
-            Box(
-                modifier = Modifier
-                    .size(width = 40.dp, height = 6.dp)
-                    .clip(CircleShape)
-                    .background(colors.border)
-            )
-        }
+        preview()
         Text(
             text = label,
             style = if (selected) {
@@ -1430,14 +1477,105 @@ private fun ThemeTile(
             } else {
                 MaterialTheme.typography.labelSmall
             },
-            color = if (selected) colors.textPrimary else colors.textSecondary
+            color = if (selected) colors.textPrimary else colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** Футер: «Отмена» текстом и primary 52, отступы 16/24/24/24. */
+/** Превью одной темы: подложка цвета темы, точка акцента и строка-подпись. */
 @Composable
-private fun SettingsFooter(onCancel: () -> Unit, onSave: () -> Unit) {
+private fun ThemePreviewSwatch(
+    surface: Color,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    val shape = MaterialTheme.shapes.small
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(shape)
+            .background(surface)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 6.dp)
+                .clip(CircleShape)
+                .background(colors.border)
+        )
+    }
+}
+
+/** Превью системной темы: половина светлая, половина тёмная. */
+@Composable
+private fun SystemThemePreview(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.pulseColors
+    val shape = MaterialTheme.shapes.small
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(shape)
+    ) {
+        ThemePreviewHalf(
+            surface = colors.themePreviewSurfaceLight,
+            accent = colors.themePreviewAccentLight,
+            modifier = Modifier.weight(1f)
+        )
+        ThemePreviewHalf(
+            surface = colors.themePreviewSurfaceDark,
+            accent = colors.themePreviewAccentDark,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** Половина превью системной темы: подложка темы и точка акцента по центру. */
+@Composable
+private fun ThemePreviewHalf(
+    surface: Color,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(surface),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+    }
+}
+
+/**
+ * Футер: «Отмена» текстом и primary 52, отступы 16/24/24/24.
+ *
+ * `onCancel = null` — режим автосохранения: отменять нечего, остаётся одна
+ * кнопка «Готово».
+ */
+@Composable
+private fun SettingsFooter(
+    onCancel: (() -> Unit)?,
+    onSave: () -> Unit,
+    saveLabel: String = "Сохранить"
+) {
     val colors = MaterialTheme.pulseColors
     Row(
         modifier = Modifier
@@ -1447,22 +1585,24 @@ private fun SettingsFooter(onCancel: () -> Unit, onSave: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .height(48.dp)
-                .clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button, onClick = onCancel)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Отмена",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textSecondary
-            )
+        if (onCancel != null) {
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button, onClick = onCancel)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Отмена",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textSecondary
+                )
+            }
         }
         PulsePrimaryButton(
-            text = "Сохранить",
+            text = saveLabel,
             onClick = onSave,
             height = 52.dp
         )

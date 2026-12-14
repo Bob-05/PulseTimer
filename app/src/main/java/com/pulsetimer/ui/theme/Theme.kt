@@ -1,6 +1,7 @@
 package com.pulsetimer.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
+import com.pulsetimer.data.THEME_SYSTEM
 
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFF939DE0),
@@ -293,12 +295,22 @@ private val PulseShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
+/**
+ * Тема приложения. [THEME_SYSTEM] не заводит третью палитру: она выбирает
+ * светлую или тёмную по системной настройке и сама переключается, когда
+ * система меняет оформление (активность переживает смену `uiMode`, поэтому
+ * `LocalConfiguration` обновляется без пересоздания).
+ */
 @Composable
 fun PulseTimerTheme(
     themeName: String = THEME_DARK,
     content: @Composable () -> Unit
 ) {
-    val isLight = themeName == THEME_LIGHT
+    val isLight = when (themeName) {
+        THEME_LIGHT -> true
+        THEME_SYSTEM -> !isSystemInDarkTheme()
+        else -> false
+    }
     val colorScheme = if (isLight) LightColorScheme else DarkColorScheme
 
     val view = LocalView.current

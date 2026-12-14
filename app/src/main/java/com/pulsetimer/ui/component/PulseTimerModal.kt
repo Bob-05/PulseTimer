@@ -188,14 +188,25 @@ private fun SheetHeader(
 }
 
 /**
+ * Задержка перед записью правок в листах с автосохранением.
+ *
+ * Текстовые поля меняются на каждую букву, а Room пишет сущность целиком: без
+ * паузы один набор названия давал бы десятки UPDATE. Дискретные выборы ждут ту
+ * же паузу — на экране это незаметно, а закрытие листа дописывает отложенную
+ * правку сразу (см. `persist` в `close`).
+ */
+internal const val SHEET_AUTOSAVE_DEBOUNCE_MILLIS = 400L
+
+/**
  * Нижняя панель модального окна: «Отмена» текстом слева от основного действия.
  *
  * «Отмена» всегда доступна, даже если сохранение заблокировано валидацией:
- * из листа с ошибкой нужно уметь выйти.
+ * из листа с ошибкой нужно уметь выйти. `onCancel = null` — режим
+ * автосохранения: отменять нечего, остаётся одна кнопка «Готово».
  */
 @Composable
 fun ModalFooter(
-    onCancel: () -> Unit,
+    onCancel: (() -> Unit)?,
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
     saveLabel: String = "Сохранить"
@@ -207,7 +218,9 @@ fun ModalFooter(
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PulseTextButton(text = "Отмена", onClick = onCancel)
+        if (onCancel != null) {
+            PulseTextButton(text = "Отмена", onClick = onCancel)
+        }
         PulsePrimaryButton(
             text = saveLabel,
             onClick = onSave,
