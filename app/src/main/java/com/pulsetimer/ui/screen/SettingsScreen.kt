@@ -104,6 +104,7 @@ import com.pulsetimer.ui.util.readAnimatorDurationScale
 import com.pulsetimer.ui.util.supportHeartScale
 import com.pulsetimer.ui.util.supportPulseRingAlpha
 import com.pulsetimer.ui.util.supportPulseRingScale
+import com.pulsetimer.util.openDeveloperChannel
 import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.util.takePersistedUri
@@ -384,6 +385,17 @@ fun SettingsScreen(
             Toast.makeText(
                 context,
                 "Не удалось открыть ссылку. Проверьте, что на устройстве есть браузер.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    /** Открывает канал разработчика в Telegram или браузере; при неудаче подсказывает, что делать. */
+    fun openDeveloperChannel() {
+        if (!context.openDeveloperChannel()) {
+            Toast.makeText(
+                context,
+                "Не удалось открыть ссылку. Проверьте, что на устройстве есть браузер или Telegram.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -1047,8 +1059,20 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    // Черновик настроек открытие ссылки не трогает: пользователь
-                    // возвращается из браузера в тот же экран с теми же правками.
+                    // Внешние ссылки не трогают черновик настроек: пользователь
+                    // возвращается из браузера или Telegram в тот же экран с теми
+                    // же правками.
+                    PulseRow(
+                        title = "Канал разработчика",
+                        subtitle = "Новости и обновления приложения",
+                        onClick = ::openDeveloperChannel,
+                        trailing = {
+                            SettingsAction(
+                                text = "Открыть",
+                                onClick = ::openDeveloperChannel
+                            )
+                        }
+                    )
                     PulseRow(
                         title = "Поддержка проекта",
                         subtitle = "Поблагодарить автора и помочь развитию",
