@@ -27,6 +27,14 @@ data class AppSettings(
     val autoSaveEnabled: Boolean = true,
     val animatedBackgrounds: Boolean = true,
     val intervalAnimation: String = "SLIDE",
+    /** Стиль карточки интервала на экране идущей тренировки. */
+    val intervalCardStyle: String = INTERVAL_CARD_STYLE_DEFAULT,
+    /** Свои стили карточек в JSON; разбор — в [IntervalCardStyles]. */
+    val customIntervalCardStyles: String = "[]",
+    /** Зацикливать видеофон на экране тренировки. */
+    val videoLoopEnabled: Boolean = true,
+    /** Останавливать видеофон вместе с таймером. По умолчанию видео идёт непрерывно. */
+    val videoPauseOnTimerPause: Boolean = false,
     /**
      * Раскладка списка интервалов в редакторе:
      * [EDITOR_INTERVAL_LAYOUT_COMPACT] или [EDITOR_INTERVAL_LAYOUT_DETAILED].
@@ -150,6 +158,12 @@ object AppSettingsStore {
             // и то же значение, иначе после перезапуска режим «переключится».
             val intervalLayout = normalizeEditorIntervalLayout(updated.editorIntervalLayout)
             val theme = normalizeTheme(updated.theme)
+            val customCardStyles = IntervalCardStyles.decodeCustom(updated.customIntervalCardStyles)
+            val cardStyle = IntervalCardStyles.normalizeId(
+                updated.intervalCardStyle,
+                customCardStyles
+            )
+            val customCardStylesJson = IntervalCardStyles.encodeCustom(customCardStyles)
             prefs.edit {
                 putBoolean("soundEnabled", updated.soundEnabled)
                 putBoolean("voiceEnabled", updated.voiceEnabled)
@@ -166,6 +180,10 @@ object AppSettingsStore {
                 putBoolean("autoSaveEnabled", updated.autoSaveEnabled)
                 putBoolean("animatedBackgrounds", updated.animatedBackgrounds)
                 putString("intervalAnimation", updated.intervalAnimation)
+                putString("intervalCardStyle", cardStyle)
+                putString("customIntervalCardStyles", customCardStylesJson)
+                putBoolean("videoLoopEnabled", updated.videoLoopEnabled)
+                putBoolean("videoPauseOnTimerPause", updated.videoPauseOnTimerPause)
                 putString("editorIntervalLayout", intervalLayout)
                 putString("musicUri", updated.musicUri)
                 putBoolean("onboardingCompleted", updated.onboardingCompleted)
@@ -181,35 +199,49 @@ object AppSettingsStore {
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
                 customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0),
                 editorIntervalLayout = intervalLayout,
-                theme = theme
+                theme = theme,
+                intervalCardStyle = cardStyle,
+                customIntervalCardStyles = customCardStylesJson
             )
         }
     }
 
-    private fun readSettings(prefs: SharedPreferences): AppSettings = AppSettings(
-        soundEnabled = prefs.getBoolean("soundEnabled", true),
-        voiceEnabled = prefs.getBoolean("voiceEnabled", true),
-        soundVolume = prefs.getFloat("soundVolume", 0.8f),
-        toneType = prefs.getString("toneType", "CLASSIC") ?: "CLASSIC",
-        customSignalUri = prefs.getString("customSignalUri", null),
-        customSignalStartMs = prefs.getInt("customSignalStartMs", 0).coerceAtLeast(0),
-        vibrationEnabled = prefs.getBoolean("vibrationEnabled", true),
-        vibrationProfile = prefs.getString("vibrationProfile", "SPORT") ?: "SPORT",
-        theme = normalizeTheme(prefs.getString("theme", THEME_DARK)),
-        autoSaveEnabled = prefs.getBoolean("autoSaveEnabled", true),
-        animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
-        intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
-        editorIntervalLayout = normalizeEditorIntervalLayout(
-            prefs.getString("editorIntervalLayout", EDITOR_INTERVAL_LAYOUT_COMPACT)
-        ),
-        musicUri = prefs.getString("musicUri", null),
-        onboardingCompleted = prefs.getBoolean("onboardingCompleted", false),
-        legalConsentAccepted = prefs.getBoolean("legalConsentAccepted", false),
-        tutorialCompleted = prefs.getBoolean("tutorialCompleted", false),
-        settingsTutorialCompleted = prefs.getBoolean("settingsTutorialCompleted", false),
-        editorTutorialCompleted = prefs.getBoolean("editorTutorialCompleted", false),
-        executionTutorialCompleted = prefs.getBoolean("executionTutorialCompleted", false),
-        tutorialRequested = prefs.getBoolean("tutorialRequested", false),
-        supportLinkOpened = prefs.getBoolean("supportLinkOpened", false)
-    )
+    private fun readSettings(prefs: SharedPreferences): AppSettings {
+        val customCardStyles = IntervalCardStyles.decodeCustom(
+            prefs.getString("customIntervalCardStyles", "[]")
+        )
+        return AppSettings(
+            soundEnabled = prefs.getBoolean("soundEnabled", true),
+            voiceEnabled = prefs.getBoolean("voiceEnabled", true),
+            soundVolume = prefs.getFloat("soundVolume", 0.8f),
+            toneType = prefs.getString("toneType", "CLASSIC") ?: "CLASSIC",
+            customSignalUri = prefs.getString("customSignalUri", null),
+            customSignalStartMs = prefs.getInt("customSignalStartMs", 0).coerceAtLeast(0),
+            vibrationEnabled = prefs.getBoolean("vibrationEnabled", true),
+            vibrationProfile = prefs.getString("vibrationProfile", "SPORT") ?: "SPORT",
+            theme = normalizeTheme(prefs.getString("theme", THEME_DARK)),
+            autoSaveEnabled = prefs.getBoolean("autoSaveEnabled", true),
+            animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
+            intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
+            intervalCardStyle = IntervalCardStyles.normalizeId(
+                prefs.getString("intervalCardStyle", INTERVAL_CARD_STYLE_DEFAULT),
+                customCardStyles
+            ),
+            customIntervalCardStyles = IntervalCardStyles.encodeCustom(customCardStyles),
+            videoLoopEnabled = prefs.getBoolean("videoLoopEnabled", true),
+            videoPauseOnTimerPause = prefs.getBoolean("videoPauseOnTimerPause", false),
+            editorIntervalLayout = normalizeEditorIntervalLayout(
+                prefs.getString("editorIntervalLayout", EDITOR_INTERVAL_LAYOUT_COMPACT)
+            ),
+            musicUri = prefs.getString("musicUri", null),
+            onboardingCompleted = prefs.getBoolean("onboardingCompleted", false),
+            legalConsentAccepted = prefs.getBoolean("legalConsentAccepted", false),
+            tutorialCompleted = prefs.getBoolean("tutorialCompleted", false),
+            settingsTutorialCompleted = prefs.getBoolean("settingsTutorialCompleted", false),
+            editorTutorialCompleted = prefs.getBoolean("editorTutorialCompleted", false),
+            executionTutorialCompleted = prefs.getBoolean("executionTutorialCompleted", false),
+            tutorialRequested = prefs.getBoolean("tutorialRequested", false),
+            supportLinkOpened = prefs.getBoolean("supportLinkOpened", false)
+        )
+    }
 }

@@ -19,6 +19,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -35,7 +36,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,20 +78,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -105,13 +107,17 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.IntervalCardStyle
+import com.pulsetimer.data.IntervalCardStyles
+import com.pulsetimer.ui.component.IntervalCardBody
+import com.pulsetimer.ui.component.IntervalCardRenderMode
+import com.pulsetimer.ui.component.IntervalPreview
 import com.pulsetimer.ui.component.PulseKpiTile
 import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.component.PulsePrimaryButton
-import com.pulsetimer.ui.component.PulseProgressBar
+import com.pulsetimer.ui.component.tintAlpha
 import com.pulsetimer.ui.theme.AppIcons
 import com.pulsetimer.ui.theme.intervalColor
-import com.pulsetimer.ui.theme.intervalTone
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.EXECUTION_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.LIGHT_TUTORIAL_SCRIM_ALPHA
@@ -129,7 +135,9 @@ import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 @Composable
 fun ExecutionScreen(
@@ -148,6 +156,21 @@ fun ExecutionScreen(
     // отдаёт только текущий, а список читается из базы по шаблону.
     val intervals by viewModel.intervalsForTemplate(templateId)
         .collectAsStateWithLifecycle(emptyList())
+
+    // Стиль карточки и лёгкий список интервалов для раскладки «Список».
+    // Разбор JSON и поиск стиля кэшируются: экран перерисовывается на каждом
+    // тике отсчёта, а настройки меняются редко.
+    val customCardStyles = remember(settings.customIntervalCardStyles) {
+        IntervalCardStyles.decodeCustom(settings.customIntervalCardStyles)
+    }
+    val cardStyle = remember(settings.intervalCardStyle, customCardStyles) {
+        IntervalCardStyles.find(settings.intervalCardStyle, customCardStyles)
+    }
+    val intervalPreviews = remember(intervals) {
+        intervals.map { interval ->
+            IntervalPreview(interval.name, interval.durationSeconds, interval.colorHex)
+        }
+    }
 
     val isFinished = timerState.isFinished && timerState.templateId == templateId
     val isReady = timerState.templateId == templateId &&
@@ -365,63 +388,98 @@ fun ExecutionScreen(
     // Цвет фазы раньше уходил в `window.statusBarColor`, но на Android 15+
     // это deprecated-API, а контраст иконок переключает `PulseTimerTheme`.
     val density = LocalDensity.current
-    val swipeThresholdPx = with(density) { 56.dp.toPx() }
+    val dragThresholdPx = with(density) { 56.dp.toPx() }
+    val flingThresholdPx = with(density) { 420.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    var rawDrag by remember { mutableFloatStateOf(0f) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val dragState = rememberDraggableState { delta ->
+        rawDrag += delta
+        dragOffset = rawDrag * 0.35f
+    }
+    val phaseColor = MaterialTheme.pulseColors.intervalColor(timerState.currentIntervalColor)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(swipeThresholdPx) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDrag = 0f },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        totalDrag += dragAmount
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Фон живёт вне AnimatedContent: видео не пересоздаётся при смене
+        // интервала с тем же URI и не мигает на переходах.
+        PhaseBackground(
+            backgroundType = timerState.backgroundType,
+            backgroundValue = timerState.backgroundValue,
+            phaseColor = phaseColor,
+            animatedBackgrounds = settings.animatedBackgrounds,
+            isPaused = timerState.isPaused,
+            videoLoopEnabled = settings.videoLoopEnabled,
+            videoPauseOnTimerPause = settings.videoPauseOnTimerPause,
+            tintAlpha = cardStyle.tintAlpha()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStarted = {
+                        rawDrag = 0f
+                        dragOffset = 0f
                     },
-                    onDragEnd = {
+                    onDragStopped = { velocity ->
+                        val goNext = rawDrag < -dragThresholdPx ||
+                            velocity < -flingThresholdPx
+                        val goPrevious = rawDrag > dragThresholdPx ||
+                            velocity > flingThresholdPx
+                        scope.launch {
+                            animate(
+                                initialValue = dragOffset,
+                                targetValue = 0f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            ) { value, _ -> dragOffset = value }
+                        }
+                        rawDrag = 0f
                         when {
-                            totalDrag < -swipeThresholdPx -> viewModel.skipInterval()
-                            totalDrag > swipeThresholdPx -> viewModel.previousInterval()
+                            goNext -> viewModel.skipInterval()
+                            goPrevious -> viewModel.previousInterval()
                         }
                     }
                 )
-            }
-    ) {
-        // Фон фазы рисует сам экран фазы: ровный `screenBackground` плюс
-        // тинт семейства, если включены анимированные фоны.
-        AnimatedContent(
-            targetState = PhaseKey(
-                index = timerState.currentIntervalIndex,
-                name = timerState.currentIntervalName,
-                colorHex = timerState.currentIntervalColor,
-                backgroundType = timerState.backgroundType,
-                backgroundValue = timerState.backgroundValue
-            ),
-            transitionSpec = {
-                val forward = targetState.index >= initialState.index
-                val direction = if (forward) 1 else -1
-                phaseTransition(settings.intervalAnimation, direction)
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "phase_transition"
-        ) { phase ->
-            PhaseFullScreen(
-                phase = phase,
-                templateName = timerState.templateName.ifEmpty { templateName },
-                timeRemaining = timerState.timeRemainingSeconds,
-                totalIntervals = timerState.totalIntervals,
-                isPaused = timerState.isPaused,
-                nextIntervalName = intervals.getOrNull(timerState.currentIntervalIndex + 1)?.name,
-                animatedBackgrounds = settings.animatedBackgrounds,
-                animateInitialEntry = !initialEntryCompleted && phase.index == 0,
-                tutorialTargets = tutorial.targets,
-                onClose = closeWorkout,
-                onPauseToggle = {
-                    if (timerState.isPaused) viewModel.resumeTimer() else viewModel.pauseTimer()
+                .graphicsLayer {
+                    translationX = dragOffset
+                    val widthPx = size.width.coerceAtLeast(1f)
+                    alpha = 1f - (abs(dragOffset) / widthPx * 0.35f).coerceIn(0f, 0.25f)
+                }
+        ) {
+            AnimatedContent(
+                targetState = PhaseKey(
+                    index = timerState.currentIntervalIndex,
+                    name = timerState.currentIntervalName,
+                    colorHex = timerState.currentIntervalColor
+                ),
+                transitionSpec = {
+                    val forward = targetState.index >= initialState.index
+                    val direction = if (forward) 1 else -1
+                    phaseTransition(settings.intervalAnimation, direction)
                 },
-                onSkip = { viewModel.skipInterval() },
-                onPrevious = { viewModel.previousInterval() }
-            )
+                modifier = Modifier.fillMaxSize(),
+                label = "phase_transition"
+            ) { phase ->
+                PhaseFullScreen(
+                    phase = phase,
+                    templateName = timerState.templateName.ifEmpty { templateName },
+                    timeRemaining = timerState.timeRemainingSeconds,
+                    totalIntervals = timerState.totalIntervals,
+                    isPaused = timerState.isPaused,
+                    nextIntervalName = intervals.getOrNull(timerState.currentIntervalIndex + 1)?.name,
+                    style = cardStyle,
+                    intervals = intervalPreviews,
+                    animateInitialEntry = !initialEntryCompleted && phase.index == 0,
+                    tutorialTargets = tutorial.targets,
+                    onClose = closeWorkout,
+                    onPauseToggle = {
+                        if (timerState.isPaused) viewModel.resumeTimer() else viewModel.pauseTimer()
+                    },
+                    onSkip = { viewModel.skipInterval() },
+                    onPrevious = { viewModel.previousInterval() }
+                )
+            }
         }
     }
 }
@@ -583,9 +641,7 @@ private fun CompletionScreen(
 private data class PhaseKey(
     val index: Int,
     val name: String,
-    val colorHex: String,
-    val backgroundType: String,
-    val backgroundValue: String
+    val colorHex: String
 )
 
 private fun phaseTransition(animation: String, direction: Int): ContentTransform {
@@ -634,6 +690,23 @@ private fun phaseTransition(animation: String, direction: Int): ContentTransform
             slideInHorizontally(spec, initialOffsetX = { w -> w * direction }) togetherWith
                     slideOutHorizontally(spec, targetOffsetX = { w -> -w * direction })
         }
+        "PARALLAX" -> (
+                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction / 2 }) +
+                        fadeIn(fadeSpec) +
+                        scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.92f)
+                ) togetherWith (
+                slideOutHorizontally(slideSpec, targetOffsetX = { w -> -w * direction / 3 }) +
+                        fadeOut(fadeSpec) +
+                        scaleOut(tween(420, easing = FastOutSlowInEasing), targetScale = 1.04f)
+                )
+        "CARD" -> (
+                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction }) +
+                        fadeIn(fadeSpec) +
+                        scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.9f)
+                ) togetherWith (
+                scaleOut(tween(380, easing = FastOutSlowInEasing), targetScale = 0.92f) +
+                        fadeOut(tween(380, easing = FastOutSlowInEasing))
+                )
         else -> (
                 slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction }) +
                         scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.94f)
@@ -652,7 +725,8 @@ private fun PhaseFullScreen(
     totalIntervals: Int,
     isPaused: Boolean,
     nextIntervalName: String?,
-    animatedBackgrounds: Boolean,
+    style: IntervalCardStyle,
+    intervals: List<IntervalPreview>,
     animateInitialEntry: Boolean,
     tutorialTargets: TutorialTargetRegistry,
     onClose: () -> Unit,
@@ -660,10 +734,6 @@ private fun PhaseFullScreen(
     onSkip: () -> Unit,
     onPrevious: () -> Unit
 ) {
-    // Цвет фазы — семейство интервала из палитры, а не разбор строки:
-    // тинты и акценты фаз уже нормализованы в `Theme.kt`.
-    val phaseColor = MaterialTheme.pulseColors.intervalColor(phase.colorHex)
-
     val entryProgress = remember(phase.index) {
         Animatable(if (animateInitialEntry) 0f else 1f)
     }
@@ -683,19 +753,6 @@ private fun PhaseFullScreen(
     val canGoPrevious = phase.index > 0
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        when {
-            animatedBackgrounds && phase.backgroundType == "VIDEO" && phase.backgroundValue.isNotBlank() ->
-                VideoPhaseBackground(
-                    uri = phase.backgroundValue,
-                    isPaused = isPaused,
-                    fallbackColor = phaseColor
-                )
-            phase.backgroundType == "CUSTOM_IMAGE" && phase.backgroundValue.isNotBlank() ->
-                PhaseImageBackground(uri = phase.backgroundValue, fallbackColor = phaseColor)
-            animatedBackgrounds -> AnimatedPhaseBackground(color = phaseColor)
-            else -> StaticPhaseBackground(color = phaseColor)
-        }
-
         // Низкое окно, узкий экран или крупный системный шрифт: таймер 96 sp и
         // кнопки 72 dp перестают помещаться. Переключаемся на соседние роли
         // типографики и жмём отступы — новых размеров не вводим.
@@ -756,67 +813,27 @@ private fun PhaseFullScreen(
             }
 
             Column(
-                modifier = Modifier.tutorialTarget(
-                    tutorialTargets,
-                    TutorialTargets.EXECUTION_TIMER
-                ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tutorialTarget(
+                        tutorialTargets,
+                        TutorialTargets.EXECUTION_TIMER
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val tone = MaterialTheme.pulseColors.intervalTone(phase.colorHex)
-                Text(
-                    text = phase.name,
-                    color = tone.content,
-                    style = if (compact) {
-                        MaterialTheme.typography.headlineMedium
-                    } else {
-                        MaterialTheme.typography.headlineLarge
-                    },
-                    textAlign = TextAlign.Center
+                IntervalCardBody(
+                    style = style,
+                    phaseName = phase.name,
+                    phaseColorHex = phase.colorHex,
+                    index = phase.index,
+                    totalIntervals = totalIntervals,
+                    timeText = formatTime(timeRemaining),
+                    nextIntervalName = nextIntervalName,
+                    intervals = intervals,
+                    mode = IntervalCardRenderMode.FULL,
+                    compact = compact,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    text = "Интервал ${phase.index + 1} из $totalIntervals",
-                    color = MaterialTheme.pulseColors.textSecondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = formatTime(timeRemaining),
-                    color = MaterialTheme.pulseColors.textPrimary,
-                    style = if (compact) {
-                        MaterialTheme.typography.displayMedium
-                    } else {
-                        MaterialTheme.typography.displayLarge
-                    },
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1
-                )
-                PulseProgressBar(
-                    progress = if (totalIntervals > 0) {
-                        (phase.index + 1f) / totalIntervals
-                    } else {
-                        0f
-                    },
-                    color = tone.content
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = nextIntervalName ?: "Последний интервал",
-                        color = MaterialTheme.pulseColors.textPrimary,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    if (nextIntervalName != null) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.pulseColors.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
             }
 
             Row(
@@ -875,15 +892,19 @@ private fun PhaseFullScreen(
                 )
             }
 
-            Text(
-                text = "Свайп влево или вправо — перелистывание",
-                color = MaterialTheme.pulseColors.textSecondary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.tutorialTarget(
-                    tutorialTargets,
-                    TutorialTargets.EXECUTION_SWIPE
+            if (style.showSwipeHint) {
+                Text(
+                    text = "Свайп влево или вправо — перелистывание",
+                    color = MaterialTheme.pulseColors.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.tutorialTarget(
+                        tutorialTargets,
+                        TutorialTargets.EXECUTION_SWIPE
+                    )
                 )
-            )
+            } else {
+                Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
+            }
         }
     }
 }
@@ -927,6 +948,33 @@ private fun IntervalNavButton(
             tint = if (enabled) colors.textPrimary else colors.textSecondary,
             modifier = Modifier.size(24.dp)
         )
+    }
+}
+
+@Composable
+private fun PhaseBackground(
+    backgroundType: String,
+    backgroundValue: String,
+    phaseColor: Color,
+    animatedBackgrounds: Boolean,
+    isPaused: Boolean,
+    videoLoopEnabled: Boolean,
+    videoPauseOnTimerPause: Boolean,
+    tintAlpha: Float
+) {
+    when {
+        animatedBackgrounds && backgroundType == "VIDEO" && backgroundValue.isNotBlank() ->
+            VideoPhaseBackground(
+                uri = backgroundValue,
+                isPaused = isPaused,
+                loop = videoLoopEnabled,
+                pauseOnTimerPause = videoPauseOnTimerPause,
+                fallbackColor = phaseColor
+            )
+        backgroundType == "CUSTOM_IMAGE" && backgroundValue.isNotBlank() ->
+            PhaseImageBackground(uri = backgroundValue, fallbackColor = phaseColor)
+        animatedBackgrounds -> AnimatedPhaseBackground(color = phaseColor, tintAlpha = tintAlpha)
+        else -> StaticPhaseBackground(color = phaseColor)
     }
 }
 
@@ -1003,21 +1051,32 @@ internal fun calculateBitmapSampleSize(width: Int, height: Int, requestedSize: I
 }
 
 @Composable
-private fun VideoPhaseBackground(uri: String, isPaused: Boolean, fallbackColor: Color) {
+private fun VideoPhaseBackground(
+    uri: String,
+    isPaused: Boolean,
+    loop: Boolean,
+    pauseOnTimerPause: Boolean,
+    fallbackColor: Color
+) {
     val context = LocalContext.current
     val videoView = remember(context) { VideoView(context) }
-    var prepared by remember(videoView, uri) { mutableStateOf(false) }
-    var failed by remember(videoView, uri) { mutableStateOf(false) }
+    var prepared by remember(videoView) { mutableStateOf(false) }
+    var failed by remember(videoView) { mutableStateOf(false) }
+    var player by remember(videoView) { mutableStateOf<MediaPlayer?>(null) }
 
     DisposableEffect(videoView) {
-        onDispose { videoView.stopPlayback() }
+        onDispose {
+            player = null
+            videoView.stopPlayback()
+        }
     }
     LaunchedEffect(videoView, uri) {
         prepared = false
         failed = false
-        videoView.setOnPreparedListener { player: MediaPlayer ->
-            player.isLooping = true
-            player.setVolume(0f, 0f)
+        videoView.setOnPreparedListener { mediaPlayer: MediaPlayer ->
+            player = mediaPlayer
+            mediaPlayer.isLooping = loop
+            mediaPlayer.setVolume(0f, 0f)
             prepared = true
         }
         videoView.setOnErrorListener { _, what, extra ->
@@ -1027,10 +1086,12 @@ private fun VideoPhaseBackground(uri: String, isPaused: Boolean, fallbackColor: 
         }
         videoView.setVideoURI(uri.toUri())
     }
-    LaunchedEffect(prepared, isPaused) {
-        if (prepared) {
-            if (isPaused) videoView.pause() else videoView.start()
-        }
+    // Зацикливание и пауза обновляются отдельно от подготовки: настройки
+    // можно менять, пока видео уже играет.
+    LaunchedEffect(prepared, isPaused, loop, pauseOnTimerPause) {
+        if (!prepared) return@LaunchedEffect
+        player?.isLooping = loop
+        if (isPaused && pauseOnTimerPause) videoView.pause() else videoView.start()
     }
 
     if (failed) {
@@ -1057,12 +1118,17 @@ private fun StaticPhaseBackground(color: Color) {
  * оттенок фазы, выключение — ровный фон.
  */
 @Composable
-private fun AnimatedPhaseBackground(color: Color) {
+private fun AnimatedPhaseBackground(color: Color, tintAlpha: Float) {
+    val tint by animateColorAsState(
+        targetValue = color.copy(alpha = tintAlpha),
+        animationSpec = tween(420),
+        label = "phase_tint"
+    )
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(color.copy(alpha = 0.12f))
+                .background(tint)
         )
     }
 }

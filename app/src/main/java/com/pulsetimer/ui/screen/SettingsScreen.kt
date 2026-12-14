@@ -69,12 +69,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetimer.data.AppSettings
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.INTERVAL_CARD_STYLE_DEFAULT
+import com.pulsetimer.data.IntervalCardStyles
 import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
 import com.pulsetimer.data.THEME_SYSTEM
 import com.pulsetimer.data.backup.pluralRu
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
+import com.pulsetimer.ui.component.IntervalCardStyleModal
 import com.pulsetimer.ui.component.PulseDialog
 import com.pulsetimer.ui.component.PulseMediaRow
 import com.pulsetimer.ui.component.PulsePrimaryButton
@@ -187,7 +190,9 @@ private val INTERVAL_ANIMATION_OPTIONS = listOf(
     "GLIDE" to "Скольжение",
     "BOUNCE" to "Отскок",
     "DEPTH" to "Глубина",
-    "SPRING_UP" to "Пружинный подъём"
+    "SPRING_UP" to "Пружинный подъём",
+    "PARALLAX" to "Параллакс",
+    "CARD" to "Колода"
 )
 
 /** Подпись строки сигнала: выбранный тон и наличие своего файла. */
@@ -399,6 +404,7 @@ fun SettingsScreen(
     var pendingSignal by remember { mutableStateOf<PendingSignal?>(null) }
     var toneMenuOpen by remember { mutableStateOf(false) }
     var animationMenuOpen by remember { mutableStateOf(false) }
+    var cardStyleModalOpen by remember { mutableStateOf(false) }
     var documentsMenuOpen by remember { mutableStateOf(false) }
 
     // Плеер превью: живёт вместе с экраном, dispose() в onDispose.
@@ -519,6 +525,13 @@ fun SettingsScreen(
             mapOf(TutorialTargets.SETTINGS_BACK to { closeAction.value() })
         }
     )
+
+    val customCardStyles = remember(settings.customIntervalCardStyles) {
+        IntervalCardStyles.decodeCustom(settings.customIntervalCardStyles)
+    }
+    val currentCardStyle = remember(settings.intervalCardStyle, customCardStyles) {
+        IntervalCardStyles.find(settings.intervalCardStyle, customCardStyles)
+    }
 
     Column(
         modifier = Modifier
@@ -905,6 +918,45 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingsDivider()
+                    PulseRow(
+                        title = "Стиль карточек интервала",
+                        subtitle = "${currentCardStyle.name} · " +
+                            "${IntervalCardStyles.all(customCardStyles).size} вариантов",
+                        onClick = { cardStyleModalOpen = true },
+                        trailing = {
+                            SettingsAction(
+                                text = "Изменить",
+                                onClick = { cardStyleModalOpen = true }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    PulseRow(
+                        title = "Зацикливать видеофон",
+                        subtitle = "Видео играет непрерывно",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.videoLoopEnabled,
+                                onCheckedChange = { enabled ->
+                                    applyChange(settings.copy(videoLoopEnabled = enabled))
+                                }
+                            )
+                        }
+                    )
+                    SettingsDivider()
+                    PulseRow(
+                        title = "Останавливать видео на паузе",
+                        subtitle = "Видео замирает вместе с таймером",
+                        trailing = {
+                            PulseSwitch(
+                                checked = settings.videoPauseOnTimerPause,
+                                onCheckedChange = { enabled ->
+                                    applyChange(settings.copy(videoPauseOnTimerPause = enabled))
+                                }
+                            )
+                        }
+                    )
                 }
             }
 
@@ -1087,6 +1139,39 @@ fun SettingsScreen(
             onCancel = if (autoSave) null else ::closeOrDiscard,
             onSave = if (autoSave) ::closeOrDiscard else ::save,
             saveLabel = if (autoSave) "Готово" else "Сохранить"
+        )
+    }
+
+    if (cardStyleModalOpen) {
+        IntervalCardStyleModal(
+            selectedId = settings.intervalCardStyle,
+            customStyles = customCardStyles,
+            onSelect = { id ->
+                applyChange(settings.copy(intervalCardStyle = id))
+            },
+            onSaveCustom = { style ->
+                val updated = customCardStyles.filterNot { it.id == style.id } + style
+                applyChange(
+                    settings.copy(
+                        customIntervalCardStyles = IntervalCardStyles.encodeCustom(updated),
+                        intervalCardStyle = style.id
+                    )
+                )
+            },
+            onDeleteCustom = { id ->
+                val updated = customCardStyles.filterNot { it.id == id }
+                applyChange(
+                    settings.copy(
+                        customIntervalCardStyles = IntervalCardStyles.encodeCustom(updated),
+                        intervalCardStyle = if (settings.intervalCardStyle == id) {
+                            INTERVAL_CARD_STYLE_DEFAULT
+                        } else {
+                            settings.intervalCardStyle
+                        }
+                    )
+                )
+            },
+            onDismiss = { cardStyleModalOpen = false }
         )
     }
 

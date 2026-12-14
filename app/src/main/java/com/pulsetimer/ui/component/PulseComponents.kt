@@ -306,7 +306,9 @@ fun PulseDialog(
      * тренировку» заливкой `berry` с белым текстом.
      */
     confirmContainer: Color? = null,
-    confirmContent: Color? = null
+    confirmContent: Color? = null,
+    /** Дополнительный слот между сообщением и кнопками: поле ввода, список. */
+    content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         // В ландшафте окно ниже 560 dp: предел высоты — доля экрана, иначе
@@ -340,6 +342,7 @@ fun PulseDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                content?.invoke(this)
             }
             Row(
                 modifier = Modifier
