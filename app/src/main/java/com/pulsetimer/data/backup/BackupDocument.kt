@@ -34,6 +34,15 @@ data class WorkoutsBackup(
 )
 
 /**
+ * Оставляет в снимке только тренировки, отмеченные пользователем.
+ *
+ * Индексы — позиции в [WorkoutsBackup.templates], именно их показывает экран
+ * выбора при импорте. Неизвестные индексы игнорируются, порядок сохраняется.
+ */
+fun WorkoutsBackup.selectTemplates(indices: Set<Int>): WorkoutsBackup =
+    copy(templates = templates.filterIndexed { index, _ -> index in indices })
+
+/**
  * Снимок тренировки.
  *
  * @property intervals интервалы в порядке прохождения: индекс в списке и есть

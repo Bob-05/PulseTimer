@@ -11,6 +11,7 @@ import com.pulsetimer.data.backup.BackupManager
 import com.pulsetimer.data.backup.DecodedBackup
 import com.pulsetimer.data.backup.historyImportMessage
 import com.pulsetimer.data.backup.pluralRu
+import com.pulsetimer.data.backup.selectTemplates
 import com.pulsetimer.data.backup.workoutImportMessage
 import com.pulsetimer.data.database.AppDatabase
 import com.pulsetimer.data.dao.TimerDao
@@ -355,14 +356,28 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
     private val _backupState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
 
-    /** Экспорт тренировок в файл, выбранный через `CreateDocument`. */
-    fun exportWorkouts(uri: Uri) {
+    /**
+     * Экспорт тренировок в файл, выбранный через `CreateDocument`.
+     *
+     * @param selectedTemplateIds какие тренировки сохранить;
+     *   `null` — все.
+     */
+    fun exportWorkouts(uri: Uri, selectedTemplateIds: Set<Long>? = null) {
         viewModelScope.launch {
+            if (selectedTemplateIds != null && selectedTemplateIds.isEmpty()) {
+                _backupState.value = BackupUiState.Message("Не выбрано ни одной тренировки")
+                return@launch
+            }
             _backupState.value = BackupUiState.Running("Экспорт тренировок…")
             try {
-                val backup = backupManager.buildWorkoutsBackup()
+                val backup = backupManager.buildWorkoutsBackup(selectedTemplateIds)
                 if (backup.templates.isEmpty()) {
-                    _backupState.value = BackupUiState.Message("Нечего экспортировать: тренировок нет")
+                    val message = if (selectedTemplateIds == null) {
+                        "Нечего экспортировать: тренировок нет"
+                    } else {
+                        "Нечего экспортировать: выбранные тренировки не найдены"
+                    }
+                    _backupState.value = BackupUiState.Message(message)
                     return@launch
                 }
                 backupManager.writeText(uri, BackupJsonCodec.encodeWorkouts(backup))
@@ -467,13 +482,27 @@ class TimerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Подтверждённый импорт тренировок из прочитанного файла. */
-    fun confirmWorkoutsImport() {
+    /**
+     * Подтверждённый импорт тренировок из прочитанного файла.
+     *
+     * @param selectedIndices индексы отмеченных тренировок в списке файла;
+     *   `null` — импортировать все.
+     */
+    fun confirmWorkoutsImport(selectedIndices: Set<Int>? = null) {
         val preview = _backupState.value as? BackupUiState.WorkoutsPreview ?: return
+        val backup = if (selectedIndices == null) {
+            preview.backup
+        } else {
+            preview.backup.selectTemplates(selectedIndices)
+        }
+        if (backup.templates.isEmpty()) {
+            _backupState.value = BackupUiState.Message("Не выбрано ни одной тренировки")
+            return
+        }
         viewModelScope.launch {
             _backupState.value = BackupUiState.Running("Импорт тренировок…")
             try {
-                val report = backupManager.importWorkouts(preview.backup)
+                val report = backupManager.importWorkouts(backup)
                 _backupState.value = BackupUiState.Message(workoutImportMessage(report))
             } catch (error: CancellationException) {
                 throw error

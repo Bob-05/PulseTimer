@@ -30,14 +30,20 @@ class BackupManager(
 ) {
     private val dao = database.timerDao()
 
-    /** Снимок всех тренировок с интервалами. */
-    suspend fun buildWorkoutsBackup(): WorkoutsBackup = withContext(Dispatchers.IO) {
-        val intervalsByTemplate = dao.getAllIntervalsOnce().groupBy { it.templateId }
-        WorkoutsBackup(
-            exportedAt = System.currentTimeMillis(),
-            templates = dao.getAllTemplatesOnce().map { template ->
-                template.toBackup(intervalsByTemplate[template.id].orEmpty())
-            }
+    /**
+     * Снимок тренировок с интервалами.
+     *
+     * @param selectedTemplateIds id тренировок для выборочного экспорта;
+     *   `null` — все тренировки. Неизвестные id просто игнорируются.
+     */
+    suspend fun buildWorkoutsBackup(
+        selectedTemplateIds: Set<Long>? = null
+    ): WorkoutsBackup = withContext(Dispatchers.IO) {
+        buildWorkoutsSnapshot(
+            templates = dao.getAllTemplatesOnce(),
+            intervals = dao.getAllIntervalsOnce(),
+            selectedTemplateIds = selectedTemplateIds,
+            exportedAt = System.currentTimeMillis()
         )
     }
 
@@ -149,6 +155,33 @@ class BackupManager(
                 )
             }
         }
+}
+
+/**
+ * Собирает снимок тренировок из уже прочитанных строк базы.
+ *
+ * Чистая функция: выборка и группировка интервалов не зависят от Room,
+ * поэтому выборочный экспорт проверяется обычным JVM-тестом.
+ *
+ * @param selectedTemplateIds id тренировок для выборочного экспорта;
+ *   `null` — все тренировки.
+ */
+internal fun buildWorkoutsSnapshot(
+    templates: List<TemplateEntity>,
+    intervals: List<IntervalEntity>,
+    selectedTemplateIds: Set<Long>?,
+    exportedAt: Long
+): WorkoutsBackup {
+    val selectedTemplates = templates.filter { template ->
+        selectedTemplateIds == null || template.id in selectedTemplateIds
+    }
+    val intervalsByTemplate = intervals.groupBy { it.templateId }
+    return WorkoutsBackup(
+        exportedAt = exportedAt,
+        templates = selectedTemplates.map { template ->
+            template.toBackup(intervalsByTemplate[template.id].orEmpty())
+        }
+    )
 }
 
 // --- Преобразование сущностей в снимок ---

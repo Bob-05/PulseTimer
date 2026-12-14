@@ -61,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.THEME_DARK
 import com.pulsetimer.data.THEME_LIGHT
+import com.pulsetimer.data.backup.pluralRu
 import com.pulsetimer.data.entity.SessionLogEntity
 import com.pulsetimer.ui.component.CustomSignalEditorDialog
 import com.pulsetimer.ui.component.PulseDialog
@@ -71,6 +72,8 @@ import com.pulsetimer.ui.component.PulseSection
 import com.pulsetimer.ui.component.PulseSegmented
 import com.pulsetimer.ui.component.PulseSwitch
 import com.pulsetimer.ui.component.SignalPreviewPlayer
+import com.pulsetimer.ui.component.WorkoutSelectionItem
+import com.pulsetimer.ui.component.WorkoutSelectionModal
 import com.pulsetimer.ui.theme.pulseColors
 import com.pulsetimer.ui.tutorial.SETTINGS_START_DELAY_MILLIS
 import com.pulsetimer.ui.tutorial.TutorialController
@@ -238,7 +241,13 @@ fun SettingsScreen(
 
     val viewModel: TimerViewModel = viewModel()
     val logs by viewModel.sessionLogs.collectAsStateWithLifecycle()
+    val templates by viewModel.templates.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+
+    // Выбор тренировок для экспорта: окно открывается из раздела «Данные»,
+    // а выбор сохраняется до возвращения из системного пикера.
+    var workoutExportOpen by remember { mutableStateOf(false) }
+    var pendingExportIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     // Сообщение об экспорте/импорте — одноразовое: показали и сбросили.
     LaunchedEffect(backupState) {
@@ -249,7 +258,7 @@ fun SettingsScreen(
 
     val workoutsExporter = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> if (uri != null) viewModel.exportWorkouts(uri) }
+    ) { uri -> if (uri != null) viewModel.exportWorkouts(uri, pendingExportIds) }
 
     val workoutsImporter = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -949,15 +958,25 @@ fun SettingsScreen(
 
                     BackupRow(
                         title = "Экспорт тренировок",
-                        subtitle = "Файл JSON со всеми тренировками",
+                        subtitle = "Выборочно сохранить тренировки в JSON",
                         actionLabel = "Экспорт",
                         enabled = !busy,
-                        onClick = { workoutsExporter.launch(backupFileName("workouts")) }
+                        onClick = {
+                            if (templates.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    "Нечего экспортировать: тренировок нет",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                workoutExportOpen = true
+                            }
+                        }
                     )
                     SettingsDivider()
                     BackupRow(
                         title = "Импорт тренировок",
-                        subtitle = "Добавить тренировки из файла",
+                        subtitle = "Добавить выбранные тренировки из файла",
                         actionLabel = "Импорт",
                         enabled = !busy,
                         onClick = { workoutsImporter.launch(BACKUP_MIME_TYPES) }
@@ -991,6 +1010,38 @@ fun SettingsScreen(
         }
 
         SettingsFooter(onCancel = ::discard, onSave = ::save)
+    }
+
+    // Выбор тренировок для экспорта: в файл попадут только отмеченные.
+    if (workoutExportOpen) {
+        val items = remember(templates) {
+            templates.map { template ->
+                WorkoutSelectionItem(
+                    title = template.name,
+                    subtitle = template.description.trim().ifBlank { "Без описания" },
+                    iconKey = template.iconKey,
+                    iconEmoji = template.iconEmoji
+                )
+            }
+        }
+        WorkoutSelectionModal(
+            title = "Экспорт тренировок",
+            items = items,
+            confirmLabel = "Экспортировать",
+            notice = "В файл попадут только отмеченные тренировки. " +
+                "Мелодии и фоны на другом устройстве нужно выбрать заново.",
+            onConfirm = { indices ->
+                val selectedIds = indices.mapNotNull { index ->
+                    templates.getOrNull(index)?.id
+                }.toSet()
+                workoutExportOpen = false
+                if (selectedIds.isNotEmpty()) {
+                    pendingExportIds = selectedIds
+                    workoutsExporter.launch(backupFileName("workouts"))
+                }
+            },
+            onDismiss = { workoutExportOpen = false }
+        )
     }
 
     // Диалог-редактор пользовательского сигнала.
@@ -1030,18 +1081,34 @@ fun SettingsScreen(
         )
     }
 
-    // Предпросмотр импорта: пользователь видит объём данных до записи в базу.
+    // Выбор тренировок из файла: пользователь видит состав до записи в базу.
     (backupState as? BackupUiState.WorkoutsPreview)?.let { preview ->
-        val intervalCount = preview.backup.templates.sumOf { it.intervals.size }
-        val count = preview.backup.templates.size
-        PulseDialog(
+        val items = remember(preview.backup) {
+            preview.backup.templates.map { template ->
+                val intervalCount = template.intervals.size
+                val intervalSummary = "$intervalCount " +
+                    pluralRu(intervalCount, "интервал", "интервала", "интервалов")
+                val description = template.description.trim()
+                WorkoutSelectionItem(
+                    title = template.name,
+                    subtitle = if (description.isEmpty()) {
+                        intervalSummary
+                    } else {
+                        "$description · $intervalSummary"
+                    },
+                    iconKey = template.iconKey,
+                    iconEmoji = template.iconEmoji
+                )
+            }
+        }
+        WorkoutSelectionModal(
             title = "Импорт тренировок",
-            message = "В файле: $count тренировок, $intervalCount интервалов. " +
-                "Они добавятся к текущим, дубли будут пропущены. " +
-                "Мелодии и фоны не переносятся — их нужно выбрать заново.",
+            items = items,
             confirmLabel = "Импортировать",
-            onConfirm = viewModel::confirmWorkoutsImport,
-            onDismissRequest = viewModel::dismissBackupState
+            notice = "Выбранные тренировки добавятся к текущим, дубли будут " +
+                "пропущены. Мелодии и фоны не переносятся — их нужно выбрать заново.",
+            onConfirm = { indices -> viewModel.confirmWorkoutsImport(indices) },
+            onDismiss = viewModel::dismissBackupState
         )
     }
 
