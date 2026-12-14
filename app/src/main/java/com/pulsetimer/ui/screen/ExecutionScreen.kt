@@ -12,7 +12,6 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -109,13 +108,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
 import com.pulsetimer.data.IntervalCardStyle
 import com.pulsetimer.data.IntervalCardStyles
+import com.pulsetimer.ui.component.ExoVideoBackground
 import com.pulsetimer.ui.component.IntervalCardBody
+import com.pulsetimer.ui.component.IntervalCardPaletteBackground
 import com.pulsetimer.ui.component.IntervalCardRenderMode
 import com.pulsetimer.ui.component.IntervalPreview
 import com.pulsetimer.ui.component.PulseKpiTile
 import com.pulsetimer.ui.component.PulseOutlinedButton
 import com.pulsetimer.ui.component.PulsePrimaryButton
-import com.pulsetimer.ui.component.tintAlpha
+import com.pulsetimer.ui.component.intervalCardPalette
 import com.pulsetimer.ui.theme.AppIcons
 import com.pulsetimer.ui.theme.intervalColor
 import com.pulsetimer.ui.theme.pulseColors
@@ -406,11 +407,12 @@ fun ExecutionScreen(
             backgroundType = timerState.backgroundType,
             backgroundValue = timerState.backgroundValue,
             phaseColor = phaseColor,
+            phaseColorHex = timerState.currentIntervalColor,
+            style = cardStyle,
             animatedBackgrounds = settings.animatedBackgrounds,
             isPaused = timerState.isPaused,
             videoLoopEnabled = settings.videoLoopEnabled,
-            videoPauseOnTimerPause = settings.videoPauseOnTimerPause,
-            tintAlpha = cardStyle.tintAlpha()
+            videoPauseOnTimerPause = settings.videoPauseOnTimerPause
         )
         Box(
             modifier = Modifier
@@ -751,6 +753,7 @@ private fun PhaseFullScreen(
 
     val density = LocalDensity.current
     val canGoPrevious = phase.index > 0
+    val palette = intervalCardPalette(style, phase.colorHex)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Низкое окно, узкий экран или крупный системный шрифт: таймер 96 sp и
@@ -789,7 +792,7 @@ private fun PhaseFullScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .background(MaterialTheme.pulseColors.inset)
+                        .background(palette.topBarContainer)
                         .clickable(role = Role.Button, onClick = onClose)
                         .tutorialTarget(
                             tutorialTargets,
@@ -800,13 +803,13 @@ private fun PhaseFullScreen(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Закрыть",
-                        tint = MaterialTheme.pulseColors.textSecondary,
+                        tint = palette.topBarIcon,
                         modifier = Modifier.size(24.dp)
                     )
                 }
                 Text(
                     text = templateName,
-                    color = MaterialTheme.pulseColors.textPrimary,
+                    color = palette.topBarTitle,
                     style = MaterialTheme.typography.titleSmall
                 )
                 Box(modifier = Modifier.size(48.dp))
@@ -830,6 +833,7 @@ private fun PhaseFullScreen(
                     timeText = formatTime(timeRemaining),
                     nextIntervalName = nextIntervalName,
                     intervals = intervals,
+                    palette = palette,
                     mode = IntervalCardRenderMode.FULL,
                     compact = compact,
                     modifier = Modifier.fillMaxWidth()
@@ -857,6 +861,9 @@ private fun PhaseFullScreen(
                     contentDescription = "Предыдущий интервал",
                     enabled = canGoPrevious,
                     size = if (compact) 48.dp else 56.dp,
+                    container = palette.controlContainer,
+                    content = palette.controlContent,
+                    disabledContent = palette.controlContent.copy(alpha = 0.4f),
                     onClick = onPrevious
                 )
 
@@ -864,7 +871,7 @@ private fun PhaseFullScreen(
                     modifier = Modifier
                         .size(if (compact) 64.dp else 72.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(palette.pauseContainer)
                         // Одна кнопка — две цели обучения: на паузе обучение «нажимает»
                         // её, чтобы показать остановку отсчёта, а следующим шагом —
                         // чтобы вернуть отсчёт.
@@ -879,7 +886,7 @@ private fun PhaseFullScreen(
                     Icon(
                         imageVector = if (isPaused) Icons.Default.PlayArrow else AppIcons.Pause,
                         contentDescription = if (isPaused) "Продолжить" else "Пауза",
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = palette.pauseContent,
                         modifier = Modifier.size(if (compact) 28.dp else 32.dp)
                     )
                 }
@@ -888,6 +895,9 @@ private fun PhaseFullScreen(
                     icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Пропустить интервал",
                     size = if (compact) 48.dp else 56.dp,
+                    container = palette.controlContainer,
+                    content = palette.controlContent,
+                    disabledContent = palette.controlContent.copy(alpha = 0.4f),
                     onClick = onSkip
                 )
             }
@@ -895,7 +905,7 @@ private fun PhaseFullScreen(
             if (style.showSwipeHint) {
                 Text(
                     text = "Свайп влево или вправо — перелистывание",
-                    color = MaterialTheme.pulseColors.textSecondary,
+                    color = palette.hintContent,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.tutorialTarget(
                         tutorialTargets,
@@ -927,14 +937,16 @@ private fun IntervalNavButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    container: Color = MaterialTheme.pulseColors.inset,
+    content: Color = MaterialTheme.pulseColors.textPrimary,
+    disabledContent: Color = MaterialTheme.pulseColors.textSecondary
 ) {
-    val colors = MaterialTheme.pulseColors
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(colors.inset)
+            .background(container)
             .clickable(
                 role = Role.Button,
                 enabled = enabled,
@@ -945,7 +957,7 @@ private fun IntervalNavButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) colors.textPrimary else colors.textSecondary,
+            tint = if (enabled) content else disabledContent,
             modifier = Modifier.size(24.dp)
         )
     }
@@ -956,11 +968,12 @@ private fun PhaseBackground(
     backgroundType: String,
     backgroundValue: String,
     phaseColor: Color,
+    phaseColorHex: String,
+    style: IntervalCardStyle,
     animatedBackgrounds: Boolean,
     isPaused: Boolean,
     videoLoopEnabled: Boolean,
-    videoPauseOnTimerPause: Boolean,
-    tintAlpha: Float
+    videoPauseOnTimerPause: Boolean
 ) {
     when {
         animatedBackgrounds && backgroundType == "VIDEO" && backgroundValue.isNotBlank() ->
@@ -973,8 +986,11 @@ private fun PhaseBackground(
             )
         backgroundType == "CUSTOM_IMAGE" && backgroundValue.isNotBlank() ->
             PhaseImageBackground(uri = backgroundValue, fallbackColor = phaseColor)
-        animatedBackgrounds -> AnimatedPhaseBackground(color = phaseColor, tintAlpha = tintAlpha)
-        else -> StaticPhaseBackground(color = phaseColor)
+        else -> IntervalCardPaletteBackground(
+            style = style,
+            phaseColorHex = phaseColorHex,
+            animatedBackgrounds = animatedBackgrounds
+        )
     }
 }
 
@@ -1058,6 +1074,37 @@ private fun VideoPhaseBackground(
     pauseOnTimerPause: Boolean,
     fallbackColor: Color
 ) {
+    // ExoPlayer даёт более плавный стык цикла. Если файл не открылся
+    // (неподдерживаемый кодек), переключаемся на запасной VideoView.
+    var useLegacy by remember(uri) { mutableStateOf(false) }
+    if (useLegacy) {
+        LegacyVideoPhaseBackground(
+            uri = uri,
+            isPaused = isPaused,
+            loop = loop,
+            pauseOnTimerPause = pauseOnTimerPause,
+            fallbackColor = fallbackColor
+        )
+    } else {
+        ExoVideoBackground(
+            uri = uri,
+            isPaused = isPaused,
+            loop = loop,
+            pauseOnTimerPause = pauseOnTimerPause,
+            onError = { useLegacy = true },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun LegacyVideoPhaseBackground(
+    uri: String,
+    isPaused: Boolean,
+    loop: Boolean,
+    pauseOnTimerPause: Boolean,
+    fallbackColor: Color
+) {
     val context = LocalContext.current
     val videoView = remember(context) { VideoView(context) }
     var prepared by remember(videoView) { mutableStateOf(false) }
@@ -1109,28 +1156,6 @@ private fun VideoPhaseBackground(
 @Composable
 private fun StaticPhaseBackground(color: Color) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground))
-}
-
-/**
- * Анимированный фон — не градиент, а медленная пульсация тинта фазы поверх
- * `screenBackground`: на OLED тени и свечение не видны, а градиент запрещён
- * дизайн-системой. Включение галочки «Анимированные фоны» добавляет мягкий
- * оттенок фазы, выключение — ровный фон.
- */
-@Composable
-private fun AnimatedPhaseBackground(color: Color, tintAlpha: Float) {
-    val tint by animateColorAsState(
-        targetValue = color.copy(alpha = tintAlpha),
-        animationSpec = tween(420),
-        label = "phase_tint"
-    )
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.pulseColors.screenBackground)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(tint)
-        )
-    }
 }
 
 /**

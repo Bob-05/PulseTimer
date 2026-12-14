@@ -524,7 +524,8 @@ fun PulseIconTile(
 fun PulseProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     Box(
@@ -532,7 +533,7 @@ fun PulseProgressBar(
             .fillMaxWidth()
             .height(8.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(trackColor)
     ) {
         Box(
             modifier = Modifier

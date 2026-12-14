@@ -33,7 +33,9 @@ data class IntervalCardStyle(
     /** [INTERVAL_CARD_ALIGN_CENTER] или [INTERVAL_CARD_ALIGN_START]. */
     val alignment: String = INTERVAL_CARD_ALIGN_CENTER,
     /** [INTERVAL_CARD_TINT_NONE], [INTERVAL_CARD_TINT_SUBTLE] или [INTERVAL_CARD_TINT_STRONG]. */
-    val phaseTint: String = INTERVAL_CARD_TINT_SUBTLE
+    val phaseTint: String = INTERVAL_CARD_TINT_SUBTLE,
+    /** Палитра карточки: [INTERVAL_CARD_PALETTE_PHASE] по умолчанию. */
+    val palette: String = INTERVAL_CARD_PALETTE_PHASE
 )
 
 /** Обычная раскладка: блок текста прямо на фоне. */
@@ -52,6 +54,13 @@ const val INTERVAL_CARD_ALIGN_START = "START"
 const val INTERVAL_CARD_TINT_NONE = "NONE"
 const val INTERVAL_CARD_TINT_SUBTLE = "SUBTLE"
 const val INTERVAL_CARD_TINT_STRONG = "STRONG"
+
+/** Палитра карточки: как окрашивается фон и подбирается контраст текста. */
+const val INTERVAL_CARD_PALETTE_PHASE = "PHASE"
+const val INTERVAL_CARD_PALETTE_LEGACY_GRADIENT = "LEGACY_GRADIENT"
+const val INTERVAL_CARD_PALETTE_LEGACY_FLAT = "LEGACY_FLAT"
+const val INTERVAL_CARD_PALETTE_NEUTRAL = "NEUTRAL"
+const val INTERVAL_CARD_PALETTE_SOLID = "SOLID"
 
 /** Стиль по умолчанию — текущий вид экрана тренировки. */
 const val INTERVAL_CARD_STYLE_DEFAULT = "CLASSIC"
@@ -94,7 +103,8 @@ object IntervalCardStyles {
             showSwipeHint = true,
             timerSize = INTERVAL_CARD_TIMER_LARGE,
             alignment = INTERVAL_CARD_ALIGN_CENTER,
-            phaseTint = INTERVAL_CARD_TINT_SUBTLE
+            phaseTint = INTERVAL_CARD_TINT_SUBTLE,
+            palette = INTERVAL_CARD_PALETTE_PHASE
         ),
         IntervalCardStyle(
             id = "MINIMAL",
@@ -109,7 +119,8 @@ object IntervalCardStyles {
             showSwipeHint = true,
             timerSize = INTERVAL_CARD_TIMER_LARGE,
             alignment = INTERVAL_CARD_ALIGN_CENTER,
-            phaseTint = INTERVAL_CARD_TINT_SUBTLE
+            phaseTint = INTERVAL_CARD_TINT_SUBTLE,
+            palette = INTERVAL_CARD_PALETTE_LEGACY_GRADIENT
         ),
         IntervalCardStyle(
             id = "FOCUS",
@@ -124,7 +135,8 @@ object IntervalCardStyles {
             showSwipeHint = false,
             timerSize = INTERVAL_CARD_TIMER_LARGE,
             alignment = INTERVAL_CARD_ALIGN_CENTER,
-            phaseTint = INTERVAL_CARD_TINT_NONE
+            phaseTint = INTERVAL_CARD_TINT_NONE,
+            palette = INTERVAL_CARD_PALETTE_NEUTRAL
         ),
         IntervalCardStyle(
             id = "LIST",
@@ -139,7 +151,8 @@ object IntervalCardStyles {
             showSwipeHint = false,
             timerSize = INTERVAL_CARD_TIMER_MEDIUM,
             alignment = INTERVAL_CARD_ALIGN_CENTER,
-            phaseTint = INTERVAL_CARD_TINT_SUBTLE
+            phaseTint = INTERVAL_CARD_TINT_SUBTLE,
+            palette = INTERVAL_CARD_PALETTE_PHASE
         ),
         IntervalCardStyle(
             id = "CARD",
@@ -154,7 +167,8 @@ object IntervalCardStyles {
             showSwipeHint = true,
             timerSize = INTERVAL_CARD_TIMER_LARGE,
             alignment = INTERVAL_CARD_ALIGN_CENTER,
-            phaseTint = INTERVAL_CARD_TINT_STRONG
+            phaseTint = INTERVAL_CARD_TINT_STRONG,
+            palette = INTERVAL_CARD_PALETTE_PHASE
         )
     )
 
@@ -207,7 +221,8 @@ object IntervalCardStyles {
                 showSwipeHint = json.optBoolean("showSwipeHint", true),
                 timerSize = normalizeTimerSize(json.optString("timerSize", "")),
                 alignment = normalizeAlignment(json.optString("alignment", "")),
-                phaseTint = normalizePhaseTint(json.optString("phaseTint", ""))
+                phaseTint = normalizePhaseTint(json.optString("phaseTint", "")),
+                palette = normalizePalette(json.optString("palette", ""))
             )
         }
         return result
@@ -231,6 +246,7 @@ object IntervalCardStyles {
                     put("timerSize", style.timerSize)
                     put("alignment", style.alignment)
                     put("phaseTint", style.phaseTint)
+                    put("palette", style.palette)
                 }
             )
         }
@@ -280,5 +296,13 @@ object IntervalCardStyles {
         INTERVAL_CARD_TINT_NONE -> INTERVAL_CARD_TINT_NONE
         INTERVAL_CARD_TINT_STRONG -> INTERVAL_CARD_TINT_STRONG
         else -> INTERVAL_CARD_TINT_SUBTLE
+    }
+
+    fun normalizePalette(raw: String?): String = when (raw) {
+        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT -> INTERVAL_CARD_PALETTE_LEGACY_GRADIENT
+        INTERVAL_CARD_PALETTE_LEGACY_FLAT -> INTERVAL_CARD_PALETTE_LEGACY_FLAT
+        INTERVAL_CARD_PALETTE_NEUTRAL -> INTERVAL_CARD_PALETTE_NEUTRAL
+        INTERVAL_CARD_PALETTE_SOLID -> INTERVAL_CARD_PALETTE_SOLID
+        else -> INTERVAL_CARD_PALETTE_PHASE
     }
 }

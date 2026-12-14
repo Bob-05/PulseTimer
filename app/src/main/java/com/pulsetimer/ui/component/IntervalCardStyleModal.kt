@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +46,11 @@ import com.pulsetimer.data.INTERVAL_CARD_ALIGN_CENTER
 import com.pulsetimer.data.INTERVAL_CARD_ALIGN_START
 import com.pulsetimer.data.INTERVAL_CARD_LAYOUT_CARD
 import com.pulsetimer.data.INTERVAL_CARD_LAYOUT_STANDARD
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_FLAT
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_GRADIENT
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_NEUTRAL
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_PHASE
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_SOLID
 import com.pulsetimer.data.INTERVAL_CARD_TIMER_COMPACT
 import com.pulsetimer.data.INTERVAL_CARD_TIMER_LARGE
 import com.pulsetimer.data.INTERVAL_CARD_TIMER_MEDIUM
@@ -180,6 +187,7 @@ fun IntervalCardStyleModal(
 @Composable
 private fun StylePreviewCard(style: IntervalCardStyle) {
     val colors = MaterialTheme.pulseColors
+    val palette = intervalCardPalette(style, INTERVAL_COLOR_BERRY)
     val sampleIntervals = remember {
         listOf(
             IntervalPreview("Подготовка", 10, INTERVAL_COLOR_GOLD),
@@ -194,12 +202,18 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
             .fillMaxWidth()
             .height(340.dp)
             .clip(MaterialTheme.shapes.large)
-            .background(colors.screenBackground)
             .border(1.dp, colors.border, MaterialTheme.shapes.large)
-            .padding(12.dp)
     ) {
+        IntervalCardPaletteBackground(
+            style = style,
+            phaseColorHex = INTERVAL_COLOR_BERRY,
+            animatedBackgrounds = true,
+            modifier = Modifier.fillMaxSize()
+        )
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -208,11 +222,15 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PreviewIconButton(Icons.Default.Close)
+                PreviewIconButton(
+                    icon = Icons.Default.Close,
+                    container = palette.topBarContainer,
+                    content = palette.topBarIcon
+                )
                 Text(
                     text = "Табата",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.textPrimary
+                    color = palette.topBarTitle
                 )
                 Spacer(Modifier.size(24.dp))
             }
@@ -225,6 +243,7 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
                 timeText = "00:20",
                 nextIntervalName = "Отдых",
                 intervals = sampleIntervals,
+                palette = palette,
                 mode = IntervalCardRenderMode.PREVIEW,
                 compact = true,
                 modifier = Modifier.fillMaxWidth()
@@ -233,15 +252,30 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PreviewControl(Icons.AutoMirrored.Filled.KeyboardArrowLeft, 24.dp)
-                PreviewControl(AppIcons.Pause, 32.dp)
-                PreviewControl(Icons.AutoMirrored.Filled.KeyboardArrowRight, 24.dp)
+                PreviewControl(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    size = 24.dp,
+                    container = palette.controlContainer,
+                    content = palette.controlContent
+                )
+                PreviewControl(
+                    icon = AppIcons.Pause,
+                    size = 32.dp,
+                    container = palette.pauseContainer,
+                    content = palette.pauseContent
+                )
+                PreviewControl(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    size = 24.dp,
+                    container = palette.controlContainer,
+                    content = palette.controlContent
+                )
             }
             if (style.showSwipeHint) {
                 Text(
                     text = "Свайп влево или вправо — перелистывание",
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
+                    color = palette.hintContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -254,19 +288,22 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
 
 /** Кнопка закрытия в мини-шапке предпросмотра. */
 @Composable
-private fun PreviewIconButton(icon: ImageVector) {
-    val colors = MaterialTheme.pulseColors
+private fun PreviewIconButton(
+    icon: ImageVector,
+    container: Color,
+    content: Color
+) {
     Box(
         modifier = Modifier
             .size(24.dp)
             .clip(MaterialTheme.shapes.small)
-            .background(colors.inset),
+            .background(container),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.textSecondary,
+            tint = content,
             modifier = Modifier.size(14.dp)
         )
     }
@@ -274,19 +311,23 @@ private fun PreviewIconButton(icon: ImageVector) {
 
 /** Кнопка управления в мини-предпросмотре: только форма, без действия. */
 @Composable
-private fun PreviewControl(icon: ImageVector, size: Dp) {
-    val colors = MaterialTheme.pulseColors
+private fun PreviewControl(
+    icon: ImageVector,
+    size: Dp,
+    container: Color,
+    content: Color
+) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(colors.inset),
+            .background(container),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.textSecondary,
+            tint = content,
             modifier = Modifier.size(size * 0.5f)
         )
     }
@@ -490,7 +531,12 @@ private fun StyleEditor(style: IntervalCardStyle, onChange: (IntervalCardStyle) 
             activeContainer = colors.accent,
             activeContent = colors.onAccent
         )
-        StyleOptionLabel("Фон фазы")
+        StyleOptionLabel("Палитра карточки")
+        PaletteGrid(
+            selected = style.palette,
+            onSelect = { onChange(style.copy(palette = it)) }
+        )
+        StyleOptionLabel("Сила тинта (палитра «Фаза»)")
         PulseSegmented(
             options = listOf(
                 INTERVAL_CARD_TINT_NONE to "Без оттенка",
@@ -548,6 +594,160 @@ private fun StyleDivider() {
             .height(1.dp)
             .background(MaterialTheme.pulseColors.border)
     )
+}
+
+/** Варианты палитры карточки: id и название. */
+private val PALETTE_OPTIONS = listOf(
+    INTERVAL_CARD_PALETTE_PHASE to "Фаза",
+    INTERVAL_CARD_PALETTE_LEGACY_GRADIENT to "Ретро-градиент",
+    INTERVAL_CARD_PALETTE_LEGACY_FLAT to "Ретро-плоский",
+    INTERVAL_CARD_PALETTE_NEUTRAL to "Нейтральная",
+    INTERVAL_CARD_PALETTE_SOLID to "Контрастная"
+)
+
+/** Сетка палитр по две плитки в ряд. */
+@Composable
+private fun PaletteGrid(
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PALETTE_OPTIONS.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (id, label) ->
+                    PaletteTile(
+                        id = id,
+                        label = label,
+                        selected = id == selected,
+                        onClick = { onSelect(id) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (row.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Плитка палитры: цветной свотч, название и галочка выбранной. */
+@Composable
+private fun PaletteTile(
+    id: String,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    val shape = MaterialTheme.shapes.small
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(colors.card)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) colors.accent else colors.border,
+                shape = shape
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PaletteSwatch(id)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = if (selected) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.labelSmall
+                },
+                color = if (selected) colors.textPrimary else colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Свотч палитры на образцовом цвете фазы. */
+@Composable
+private fun PaletteSwatch(id: String) {
+    val colors = MaterialTheme.pulseColors
+    val shape = MaterialTheme.shapes.small
+    val phase = colors.berry
+    when (id) {
+        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        0f to phase,
+                        0.55f to phase,
+                        1f to colors.screenBackground
+                    )
+                )
+        )
+        INTERVAL_CARD_PALETTE_LEGACY_FLAT -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.55f)
+                    .background(phase)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.45f)
+                    .background(colors.screenBackground)
+            )
+        }
+        INTERVAL_CARD_PALETTE_NEUTRAL -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+                .background(colors.screenBackground)
+        )
+        INTERVAL_CARD_PALETTE_SOLID -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+                .background(phase)
+        )
+        else -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+                .background(colors.screenBackground)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(phase.copy(alpha = 0.12f))
+            )
+        }
+    }
 }
 
 /** Кнопки сохранения и сброса черновика стиля. */

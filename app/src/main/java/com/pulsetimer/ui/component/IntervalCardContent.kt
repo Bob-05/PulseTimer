@@ -1,5 +1,7 @@
 package com.pulsetimer.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,17 +25,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pulsetimer.data.INTERVAL_CARD_ALIGN_START
 import com.pulsetimer.data.INTERVAL_CARD_LAYOUT_CARD
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_FLAT
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_GRADIENT
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_NEUTRAL
+import com.pulsetimer.data.INTERVAL_CARD_PALETTE_SOLID
 import com.pulsetimer.data.INTERVAL_CARD_TIMER_COMPACT
 import com.pulsetimer.data.INTERVAL_CARD_TIMER_MEDIUM
 import com.pulsetimer.data.INTERVAL_CARD_TINT_NONE
@@ -60,6 +71,194 @@ fun IntervalCardStyle.tintAlpha(): Float = when (phaseTint) {
     else -> 0.12f
 }
 
+/** Цвета текста и прогресса для одной поверхности: тела или карточки. */
+@Immutable
+data class IntervalCardColors(
+    val phaseName: Color,
+    val content: Color,
+    val secondaryContent: Color,
+    val progressTrack: Color,
+    val progressFill: Color
+)
+
+/** Полный набор цветов выбранной палитры для экрана и предпросмотра. */
+@Immutable
+data class IntervalCardPalette(
+    val body: IntervalCardColors,
+    val card: IntervalCardColors,
+    val topBarContainer: Color,
+    val topBarTitle: Color,
+    val topBarIcon: Color,
+    val controlContainer: Color,
+    val controlContent: Color,
+    val pauseContainer: Color,
+    val pauseContent: Color,
+    val hintContent: Color,
+    val cardSurface: Color,
+    val cardBorder: Color
+)
+
+/**
+ * Подбирает цвета под палитру стиля.
+ *
+ * Для `SOLID` контраст считается по яркости цвета фазы: на светлой фазе
+ * (мята, золото) текст тёмный, на тёмной (ягода, фиолет) — белый. Для
+ * `LEGACY_*` верх и тело лежат на цвете фазы, а кнопки внизу — на графите.
+ */
+@Composable
+fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): IntervalCardPalette {
+    val colors = MaterialTheme.pulseColors
+    val tone = colors.intervalTone(phaseColorHex)
+    val phaseColor = colors.intervalColor(phaseColorHex)
+    val onColor = if (phaseColor.luminance() > 0.5f) {
+        colors.onPhaseLight
+    } else {
+        colors.onPhaseDark
+    }
+    val standardBody = IntervalCardColors(
+        phaseName = tone.content,
+        content = colors.textPrimary,
+        secondaryContent = colors.textSecondary,
+        progressTrack = MaterialTheme.colorScheme.surfaceVariant,
+        progressFill = tone.content
+    )
+    val onPhaseBody = IntervalCardColors(
+        phaseName = onColor,
+        content = onColor,
+        secondaryContent = onColor.copy(alpha = 0.72f),
+        progressTrack = onColor.copy(alpha = 0.24f),
+        progressFill = onColor
+    )
+    return when (style.palette) {
+        INTERVAL_CARD_PALETTE_SOLID -> IntervalCardPalette(
+            body = onPhaseBody,
+            card = IntervalCardColors(
+                phaseName = phaseColor,
+                content = phaseColor,
+                secondaryContent = phaseColor.copy(alpha = 0.72f),
+                progressTrack = phaseColor.copy(alpha = 0.24f),
+                progressFill = phaseColor
+            ),
+            topBarContainer = onColor,
+            topBarTitle = onColor,
+            topBarIcon = phaseColor,
+            controlContainer = onColor,
+            controlContent = phaseColor,
+            pauseContainer = onColor,
+            pauseContent = phaseColor,
+            hintContent = onColor.copy(alpha = 0.72f),
+            cardSurface = onColor,
+            cardBorder = onColor
+        )
+        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT,
+        INTERVAL_CARD_PALETTE_LEGACY_FLAT -> IntervalCardPalette(
+            body = onPhaseBody,
+            card = standardBody,
+            topBarContainer = onColor,
+            topBarTitle = onColor,
+            topBarIcon = phaseColor,
+            controlContainer = colors.inset,
+            controlContent = colors.textPrimary,
+            pauseContainer = MaterialTheme.colorScheme.primary,
+            pauseContent = MaterialTheme.colorScheme.onPrimary,
+            hintContent = colors.textSecondary,
+            cardSurface = colors.card,
+            cardBorder = colors.border
+        )
+        else -> IntervalCardPalette(
+            body = standardBody,
+            card = standardBody,
+            topBarContainer = colors.inset,
+            topBarTitle = colors.textPrimary,
+            topBarIcon = colors.textSecondary,
+            controlContainer = colors.inset,
+            controlContent = colors.textPrimary,
+            pauseContainer = MaterialTheme.colorScheme.primary,
+            pauseContent = MaterialTheme.colorScheme.onPrimary,
+            hintContent = colors.textSecondary,
+            cardSurface = colors.card,
+            cardBorder = colors.border
+        )
+    }
+}
+
+/**
+ * Фон карточки по выбранной палитре.
+ *
+ * `LEGACY_GRADIENT` — осознанное исключение из запрета на градиенты: это
+ * воспроизведение старого вида экрана тренировки. `LEGACY_FLAT` даёт тот же
+ * двухцветный силуэт без градиента.
+ */
+@Composable
+fun IntervalCardPaletteBackground(
+    style: IntervalCardStyle,
+    phaseColorHex: String,
+    animatedBackgrounds: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.pulseColors
+    val phaseColor = colors.intervalColor(phaseColorHex)
+    when (style.palette) {
+        INTERVAL_CARD_PALETTE_SOLID -> Box(
+            modifier = modifier.fillMaxSize().background(phaseColor)
+        )
+        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT -> Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to phaseColor,
+                        0.55f to phaseColor,
+                        1f to colors.screenBackground
+                    )
+                )
+        )
+        INTERVAL_CARD_PALETTE_LEGACY_FLAT -> Column(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.55f)
+                    .background(phaseColor)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.45f)
+                    .background(colors.screenBackground)
+            )
+        }
+        INTERVAL_CARD_PALETTE_NEUTRAL -> Box(
+            modifier = modifier.fillMaxSize().background(colors.screenBackground)
+        )
+        else -> {
+            if (animatedBackgrounds) {
+                val tint by animateColorAsState(
+                    targetValue = phaseColor.copy(alpha = style.tintAlpha()),
+                    animationSpec = tween(420),
+                    label = "phase_tint"
+                )
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(colors.screenBackground)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(tint)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(colors.screenBackground)
+                )
+            }
+        }
+    }
+}
+
 /**
  * Тело карточки интервала: название фазы, счётчик, таймер, прогресс,
  * следующий интервал и список интервалов — по флагам выбранного стиля.
@@ -77,12 +276,14 @@ fun IntervalCardBody(
     timeText: String,
     nextIntervalName: String?,
     intervals: List<IntervalPreview>,
+    palette: IntervalCardPalette,
     mode: IntervalCardRenderMode,
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
     val colors = MaterialTheme.pulseColors
     val tone = colors.intervalTone(phaseColorHex)
+    val bodyColors = if (style.layout == INTERVAL_CARD_LAYOUT_CARD) palette.card else palette.body
     val preview = mode == IntervalCardRenderMode.PREVIEW
     val horizontal = if (style.alignment == INTERVAL_CARD_ALIGN_START) {
         Alignment.Start
@@ -104,7 +305,7 @@ fun IntervalCardBody(
         if (style.showPhaseName) {
             Text(
                 text = phaseName,
-                color = tone.content,
+                color = bodyColors.phaseName,
                 style = when {
                     preview -> MaterialTheme.typography.titleMedium
                     compact -> MaterialTheme.typography.headlineMedium
@@ -117,7 +318,7 @@ fun IntervalCardBody(
         if (style.showCounter) {
             Text(
                 text = "Интервал ${index + 1} из $totalIntervals",
-                color = colors.textSecondary,
+                color = bodyColors.secondaryContent,
                 style = if (preview) {
                     MaterialTheme.typography.labelSmall
                 } else {
@@ -129,7 +330,7 @@ fun IntervalCardBody(
         }
         Text(
             text = timeText,
-            color = colors.textPrimary,
+            color = bodyColors.content,
             style = timerStyle(style.timerSize, preview, compact),
             textAlign = textAlign,
             modifier = Modifier.fillMaxWidth(),
@@ -142,7 +343,8 @@ fun IntervalCardBody(
                 } else {
                     0f
                 },
-                color = tone.content
+                color = bodyColors.progressFill,
+                trackColor = bodyColors.progressTrack
             )
         }
         if (style.showNextInterval) {
@@ -152,7 +354,7 @@ fun IntervalCardBody(
             ) {
                 Text(
                     text = nextIntervalName ?: "Последний интервал",
-                    color = colors.textPrimary,
+                    color = bodyColors.content,
                     style = if (preview) {
                         MaterialTheme.typography.labelSmall
                     } else {
@@ -163,7 +365,7 @@ fun IntervalCardBody(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = colors.textSecondary,
+                        tint = bodyColors.secondaryContent,
                         modifier = Modifier.size(if (preview) 12.dp else 16.dp)
                     )
                 }
@@ -183,8 +385,8 @@ fun IntervalCardBody(
         Column(
             modifier = modifier
                 .clip(MaterialTheme.shapes.large)
-                .background(colors.card)
-                .border(1.dp, colors.border, MaterialTheme.shapes.large)
+                .background(palette.cardSurface)
+                .border(1.dp, palette.cardBorder, MaterialTheme.shapes.large)
                 .padding(if (preview) 12.dp else 16.dp),
             horizontalAlignment = horizontal,
             verticalArrangement = Arrangement.spacedBy(spacing),
