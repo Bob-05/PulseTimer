@@ -9,7 +9,7 @@ import com.pulsetimer.data.AppSettings
  * по центру экрана, без «дырки» в затемнении. Так делаются вводный и
  * итоговый шаги, а также рассказ о том, что видно на других экранах.
  *
- * @param emoji значок в кружке рядом с заголовком; `null` — подсказка без значка.
+ * @param icon значок в кружке рядом с заголовком; `null` — подсказка без значка.
  * @param pressTarget шаг-переход: перед ним обучение прокручивает экран к цели,
  *   а по кнопке «Далее» само «нажимает» её, чтобы провести пользователя на
  *   другой экран (открыть редактор, настройки, запустить тренировку).
@@ -22,7 +22,7 @@ import com.pulsetimer.data.AppSettings
  */
 data class TutorialStep(
     val targetKey: String?,
-    val emoji: String? = null,
+    val icon: TutorialIcon? = null,
     val title: String,
     val text: String,
     val pressTarget: Boolean = false,
@@ -70,7 +70,7 @@ object TutorialSteps {
      */
     private val tourEnd = TutorialStep(
         targetKey = null,
-        emoji = "✅",
+        icon = TutorialIcon.DONE,
         title = "Готово!",
         text = "Обучение закончилось. Тренировку можно вести по часам и по " +
             "голосовым подсказкам: когда интервалы закончатся, появится экран " +
@@ -89,7 +89,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = null,
-                emoji = "👋",
+                icon = TutorialIcon.PULSE,
                 title = "Добро пожаловать в PulseTimer",
                 text = "Проведу по всему приложению: покажу тренировки, запуск, " +
                     "редактор интервалов и настройки. Обучение можно пропустить " +
@@ -99,7 +99,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.ADD_TEMPLATE,
-                emoji = "➕",
+                icon = TutorialIcon.ADD,
                 title = "Создайте тренировку",
                 text = "Кнопка «+» в шапке создаёт новую карточку. Название, значок, " +
                     "интервалы и оформление настраиваются в самой карточке."
@@ -109,7 +109,7 @@ object TutorialSteps {
             add(
                 TutorialStep(
                     targetKey = null,
-                    emoji = "🎴",
+                    icon = TutorialIcon.CARD,
                     title = "Карточек пока нет",
                     text = "Как только появится первая тренировка, покажу её карточку, " +
                         "редактор интервалов, настройки и запуск отсчёта."
@@ -123,7 +123,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.CARD,
-                emoji = "🎴",
+                icon = TutorialIcon.CARD,
                 title = "Карточка тренировки",
                 text = "Тренировка состоит из интервалов: у каждого своё название, " +
                     "длительность, цвет, фон и мелодия. Карточки листаются свайпом."
@@ -132,7 +132,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.CARD_ACTIONS,
-                emoji = "⋮",
+                icon = TutorialIcon.MENU,
                 title = "Действия с карточкой",
                 text = "Меню «⋮» в шапке карточки открывает настройки тренировки, " +
                     "интервалы и удаление. Удаление убирает карточку вместе с " +
@@ -142,7 +142,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.CARD_EDIT,
-                emoji = "🧱",
+                icon = TutorialIcon.INTERVALS,
                 title = "Откроем интервалы",
                 text = "«Изменить» под лентой открывает редактор интервалов: покажу, " +
                     "как они собираются. Нажму за вас.",
@@ -157,7 +157,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.INTERVALS_CLOSE,
-                emoji = "↩️",
+                icon = TutorialIcon.BACK,
                 title = "Вернёмся к списку",
                 text = "Интервалы посмотрели — закрываю лист и возвращаюсь на " +
                     "главный экран.",
@@ -170,7 +170,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_ICON,
-                emoji = "⚙️",
+                icon = TutorialIcon.SETTINGS,
                 title = "Заглянем в настройки",
                 text = "В шапке живут настройки: звук, вибрация, тема и история " +
                     "тренировок. Открою их за вас.",
@@ -181,7 +181,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_APP_GROUP,
-                emoji = "🔔",
+                icon = TutorialIcon.NOTIFICATIONS,
                 title = "Настройки приложения",
                 text = "Уведомления о ходе тренировки, тема оформления и анимации " +
                     "интерфейса — всё на одном экране."
@@ -190,7 +190,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_WORKOUT_GROUP,
-                emoji = "🔊",
+                icon = TutorialIcon.SOUND,
                 title = "Настройки тренировок",
                 text = "Звуковые сигналы, голосовой помощник, громкость и вибрация — " +
                     "в том числе свои аудиофайлы вместо стандартных сигналов."
@@ -199,7 +199,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_HISTORY,
-                emoji = "🗂",
+                icon = TutorialIcon.HISTORY,
                 title = "История тренировок",
                 text = "Здесь копятся завершённые тренировки: нажмите на запись — " +
                     "откроется разбор по интервалам: план, факт и пропуски."
@@ -208,7 +208,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_TUTORIAL,
-                emoji = "🎯",
+                icon = TutorialIcon.TUTORIAL,
                 title = "Повтор обучения",
                 text = "Если что-то забудется, обучение можно запустить заново " +
                     "отсюда: тур начнётся с главного экрана и пройдёт по всем разделам."
@@ -217,7 +217,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.SETTINGS_BACK,
-                emoji = "↩️",
+                icon = TutorialIcon.BACK,
                 title = "Возвращаемся",
                 text = "Настройки посмотрели — иду обратно к тренировкам.",
                 pressTarget = true,
@@ -229,7 +229,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = TutorialTargets.START,
-                emoji = "▶️",
+                icon = TutorialIcon.START,
                 title = "Запустим тренировку",
                 text = "Кнопка «СТАРТ» включает отсчёт — запущу первую тренировку. " +
                     "Таймер продолжает идти даже при выключенном экране.",
@@ -252,7 +252,7 @@ object TutorialSteps {
      */
     private val intervalsRowStep = TutorialStep(
         targetKey = TutorialTargets.INTERVALS_ROW,
-        emoji = "🧱",
+        icon = TutorialIcon.INTERVALS,
         title = "Интервалы",
         text = "Строка показывает название и время интервала. Перетащите её за " +
             "ручку слева, чтобы изменить порядок, или нажмите, чтобы открыть " +
@@ -261,7 +261,7 @@ object TutorialSteps {
 
     private val intervalsActionsStep = TutorialStep(
         targetKey = TutorialTargets.INTERVALS_ACTIONS,
-        emoji = "⧉",
+        icon = TutorialIcon.MENU,
         title = "Правка и копирование",
         text = "Кнопка «⋮» открывает действия: изменить, дублировать, " +
             "переместить выше или ниже и удалить."
@@ -269,7 +269,7 @@ object TutorialSteps {
 
     private val intervalsAddStep = TutorialStep(
         targetKey = TutorialTargets.INTERVALS_ADD,
-        emoji = "➕",
+        icon = TutorialIcon.ADD,
         title = "Новый интервал",
         text = "Пресеты «Работа», «Отдых» и «Работа + отдых» подставляют время " +
             "из ваших интервалов, а ниже появляются собственные — их можно " +
@@ -280,35 +280,35 @@ object TutorialSteps {
     val SETTINGS_SCREEN: List<TutorialStep> = listOf(
         TutorialStep(
             targetKey = null,
-            emoji = "🎛",
+            icon = TutorialIcon.SETTINGS,
             title = "Настройки",
             text = "Здесь собрано всё, что влияет на тренировки: уведомления, " +
                 "внешний вид, звук и история. Пробегусь по главному."
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_NOTIFICATIONS,
-            emoji = "🔔",
+            icon = TutorialIcon.NOTIFICATIONS,
             title = "Уведомления",
             text = "С разрешением на уведомления прогресс и кнопки «Пауза» / «Пропустить» " +
                 "доступны прямо в шторке — удобно, когда экран выключен."
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_APP_GROUP,
-            emoji = "🎨",
+            icon = TutorialIcon.APPEARANCE,
             title = "Внешний вид",
             text = "Тема приложения (светлая или тёмная), анимированные фоны " +
                 "и один из 7 переходов между интервалами."
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_WORKOUT_GROUP,
-            emoji = "🏋️",
+            icon = TutorialIcon.WORKOUT,
             title = "Настройки тренировок",
             text = "Звук сигнала и голосовой помощник, громкость, свои аудиофайлы " +
                 "и профиль вибрации. Всё это можно переопределить внутри интервала."
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_HISTORY,
-            emoji = "📊",
+            icon = TutorialIcon.HISTORY,
             title = "История тренировок",
             text = "Каждая тренировка сохраняется автоматически. Откройте экран " +
                 "и нажмите на запись — откроется разбор по интервалам: план, факт " +
@@ -316,7 +316,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.SETTINGS_TUTORIAL,
-            emoji = "🎯",
+            icon = TutorialIcon.TUTORIAL,
             title = "Повтор обучения",
             text = "Отсюда можно запустить это обучение заново — на главном экране, " +
                 "в настройках, редакторе и на экране идущей тренировки."
@@ -327,7 +327,7 @@ object TutorialSteps {
     val INTERVALS_SCREEN: List<TutorialStep> = listOf(
         TutorialStep(
             targetKey = null,
-            emoji = "🛠",
+            icon = TutorialIcon.INTERVALS,
             title = "Интервалы тренировки",
             text = "Соберём тренировку: интервалы, их порядок и оформление. " +
                 "Кнопки «Сохранить» нет — изменения пишутся сразу."
@@ -337,7 +337,7 @@ object TutorialSteps {
         intervalsAddStep,
         TutorialStep(
             targetKey = null,
-            emoji = "🚀",
+            icon = TutorialIcon.DONE,
             title = "Готово!",
             text = "Закройте лист и нажмите «СТАРТ» — тренировка запустится " +
                 "с текущим набором интервалов."
@@ -349,7 +349,7 @@ object TutorialSteps {
         add(
             TutorialStep(
                 targetKey = null,
-                emoji = "🏃",
+                icon = TutorialIcon.PULSE,
                 title = "Тренировка идёт",
                 text = "Покажу, как вести тренировку и что делать между интервалами. " +
                     "Обучение не останавливает отсчёт — можно двигаться дальше или " +
@@ -380,7 +380,7 @@ object TutorialSteps {
     private fun workoutProcessSteps(finishWorkout: Boolean = false): List<TutorialStep> = listOf(
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_TIMER,
-            emoji = "⏱",
+            icon = TutorialIcon.TIMER,
             title = "Идёт отсчёт",
             text = "Название интервала, его номер и время до конца. Смена интервала " +
                 "сопровождается сигналом, вибрацией и голосовой подсказкой, а сам " +
@@ -389,7 +389,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_SWIPE,
-            emoji = "👉",
+            icon = TutorialIcon.SWIPE,
             title = "Перелистывание интервалов",
             text = "Свайп влево пропускает интервал, вправо — возвращает предыдущий. " +
                 "Смена идёт с выбранным переходом: меняются цвет, фон, мелодия и " +
@@ -398,7 +398,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_CONTROLS,
-            emoji = "⏯",
+            icon = TutorialIcon.CONTROLS,
             title = "Управление",
             text = "Слева — возврат к предыдущему интервалу, в центре — пауза, " +
                 "справа — «Пропустить». Те же кнопки есть в карточке уведомления, " +
@@ -407,7 +407,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_PAUSE,
-            emoji = "⏸",
+            icon = TutorialIcon.PAUSE,
             title = "Проверим паузу",
             text = "Нажму паузу за вас: отсчёт остановится, а оставшееся время " +
                 "интервала сохранится — на паузе можно подтянуть ремни или допить " +
@@ -418,7 +418,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_RESUME,
-            emoji = "▶️",
+            icon = TutorialIcon.START,
             title = "Продолжаем отсчёт",
             text = "Возвращаю отсчёт: время интервала не сбросилось — таймер " +
                 "продолжает с той же секунды.",
@@ -428,7 +428,7 @@ object TutorialSteps {
         ),
         TutorialStep(
             targetKey = TutorialTargets.EXECUTION_CLOSE,
-            emoji = "✕",
+            icon = TutorialIcon.FINISH,
             title = if (finishWorkout) "Завершим тренировку" else "Завершение тренировки",
             text = if (finishWorkout) {
                 "«✕» в углу останавливает тренировку и сохраняет её: план, факт и " +

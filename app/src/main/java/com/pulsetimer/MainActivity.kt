@@ -181,9 +181,10 @@ class MainActivity : ComponentActivity() {
                     val tutorialScope = rememberCoroutineScope()
                     val tutorial = remember { TutorialController(tutorialScope) }
 
-                    // Обучение перекрывает интерфейс: системный «Назад» закрывает
-                    // его, а не выходит из приложения.
-                    BackHandler(enabled = tutorial.isRunning) { tutorial.finish() }
+                    // Обучение перекрывает интерфейс: системный «Назад» делает шаг
+                    // назад по подсказкам, а не выходит из приложения. На первом
+                    // шаге и после смены экрана он закрывает обучение.
+                    BackHandler(enabled = tutorial.isRunning) { tutorial.handleBack() }
 
                     // Контент не двигаем и не масштабируем: марка на входе должна
                     // совпасть с логотипом в шапке пиксель в пиксель, иначе на

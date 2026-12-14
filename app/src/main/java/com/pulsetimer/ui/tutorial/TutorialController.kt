@@ -29,10 +29,16 @@ import kotlin.math.abs
  *
  * Перед каждым шагом обучение само приводит экран в нужное состояние: переходит
  * на другой экран (нажимая за пользователя нужную кнопку), раскрывает группы
- * настроек, прокручивает список к цели и центрирует её по середине экрана — и
- * только после этого плавно показывает подсказку. Пока идёт подготовка,
- * затемнение уже видно (по нему понятно, что приложение под управлением
- * обучения), нажатия перехватываются, а тап по фону сокращает ожидание.
+ * настроек, прокручивает список к цели и центрирует её в зоне, свободной от
+ * панели подсказки, — и только после этого показывает подсказку.
+ *
+ * Панель подсказки живёт в `CoachMarkOverlay`: компактная док-панель сверху или
+ * снизу экрана, чтобы не перекрывать подсвеченный элемент. Шаги листаются
+ * нажатием на правую половину экрана (далее), левая половина возвращает на шаг
+ * назад в пределах одного экрана. Внутри одного экрана панель между шагами не
+ * гаснет — меняется только её текст, поэтому перелистывание не мигает. Пока
+ * идёт подготовка после перехода на другой экран, затемнение уже видно и
+ * нажатия перехватываются, а нажатие справа сокращает ожидание.
  *
  * Реестр целей общий: координаты у всех экранов в одной оконной системе, а
  * ключи разведены префиксами (`main.`, `settings.`, `editor.`, `execution.`).
@@ -64,12 +70,23 @@ class TutorialController(private val scope: CoroutineScope) {
         get() = currentStep?.scrimAlpha ?: baseScrimAlpha
 
     /**
-     * `false` — обучение ведёт пользователя: переходит на другой экран,
-     * раскрывает блоки и прокручивает список. Подсказка в это время не показана
-     * (затемнение уже видно, а по центру крутится индикатор подготовки), нажатия
-     * перехватываются, а тап по фону сокращает ожидание.
+     * `true` — панель подсказки показана и шаг принимает нажатия.
+     *
+     * Между шагами одного экрана панель не гаснет: меняется только её текст,
+     * поэтому перелистывание не мигает. `false` — старт обучения, переход на
+     * другой экран или шаг, цель которого ещё не готова: панель прячется,
+     * нажатия перехватываются, а нажатие справа сокращает ожидание.
      */
     var isRevealed: Boolean by mutableStateOf(false)
+        private set
+
+    /**
+     * Ключ цели, которую подсвечивает [CoachMarkOverlay]; `null` — подсветки
+     * нет (шаг без цели или цель так и не появилась). Живёт отдельно от
+     * [stepIndex]: панель уже рассказывает новый шаг, пока подсветка ещё
+     * переезжает к его цели.
+     */
+    var spotlightKey: String? by mutableStateOf(null)
         private set
 
     /**
@@ -77,6 +94,14 @@ class TutorialController(private val scope: CoroutineScope) {
      * Публикует [CoachMarkOverlay]; читает только корутина обучения.
      */
     internal var viewport: IntSize = IntSize.Zero
+
+    /**
+     * Часть окна, свободная от панели подсказки (в пикселях окна).
+     *
+     * Публикует [CoachMarkOverlay]: панель встаёт в верхнюю или нижнюю прорезь,
+     * поэтому цель центрируется в оставшемся месте, а не в середине окна.
+     */
+    internal var spotlightArea: TutorialSpotlightArea? = null
 
     val isRunning: Boolean get() = steps.isNotEmpty()
 
@@ -123,6 +148,7 @@ class TutorialController(private val scope: CoroutineScope) {
         this.steps = steps
         stepIndex = 0
         isRevealed = false
+        spotlightKey = null
         awaitingScreen = false
         prepare()
     }
@@ -159,6 +185,16 @@ class TutorialController(private val scope: CoroutineScope) {
     }
 
     /**
+     * Системный «Назад»: шаг назад, если он есть на этом же экране, иначе
+     * закрывает обучение. Возврат на предыдущий экран тур не выполняет, поэтому
+     * там «Назад» завершает тур.
+     */
+    fun handleBack() {
+        if (!isRunning) return
+        if (canGoBack && isRevealed) back() else finish()
+    }
+
+    /**
      * Закрывает обучение. Вызывается, когда шаги закончились, пользователь
      * нажал «Пропустить» или системный «Назад». Что делать после — решает
      * колбэк экрана: обычно он выставляет флаг «обучение пройдено».
@@ -173,6 +209,7 @@ class TutorialController(private val scope: CoroutineScope) {
         onFinish = {}
         steps = emptyList()
         isRevealed = false
+        spotlightKey = null
         callback()
     }
 
@@ -182,9 +219,28 @@ class TutorialController(private val scope: CoroutineScope) {
             finish()
             return
         }
+        val previous = currentStep
         stepIndex = index.coerceAtLeast(0)
-        // Прежняя подсказка гаснет: пока экран готовится, слой прозрачен.
-        isRevealed = false
+        val next = currentStep
+        if (next == null) {
+            isRevealed = false
+            spotlightKey = null
+            return
+        }
+        // В пределах одного экрана панель не гасим: текст меняется кроссфейдом,
+        // а подсветка переезжает к новой цели. Гаснет панель только при уходе
+        // на другой экран — там до готовности нового шага показывать нечего.
+        if (previous?.screenPrefix != next.screenPrefix) {
+            isRevealed = false
+            spotlightKey = null
+        } else {
+            // Цель уже на экране и не требует прокрутки — подсветка переезжает
+            // сразу, не дожидаясь корутины подготовки.
+            val key = next.targetKey
+            if (key != null && targets.bounds(key) != null && targets.plan(key) == null) {
+                spotlightKey = key
+            }
+        }
         prepare()
     }
 
@@ -205,6 +261,9 @@ class TutorialController(private val scope: CoroutineScope) {
             return
         }
         awaitingScreen = true
+        // Экран сейчас сменится: панель прячем до готовности следующего шага.
+        isRevealed = false
+        spotlightKey = null
         goTo(stepIndex + 1)
         action()
     }
@@ -251,33 +310,57 @@ class TutorialController(private val scope: CoroutineScope) {
         hurryUp = false
         val key = step.targetKey
         if (key == null) {
-            reveal()
+            spotlightKey = null
+            isRevealed = true
             return
         }
-        if (!prepareTarget(key, timeoutMillis)) {
+        if (prepareTarget(key, timeoutMillis)) {
+            spotlightKey = key
+        } else {
+            spotlightKey = null
             Log.d(
                 TAG,
                 "Step ${stepIndex + 1}: target $key is not on screen, " +
-                    "showing the hint centered"
+                    "showing the hint without spotlight"
             )
         }
-        reveal()
+        isRevealed = true
     }
 
-    /** @return false, если цель так и не появилась: подсвечивать нечего. */
+    /**
+     * Приводит экран к цели шага.
+     *
+     * Быстрый путь: цель уже в разметке и не требует подготовки — выходим
+     * сразу, без ожиданий. Это основной сценарий перелистывания внутри одного
+     * экрана, поэтому пауза между подсказками не копится.
+     *
+     * Ожидания нужны только там, где разметка действительно едет: раскрытие
+     * группы (анимация высоты) и прокрутка списка. Прокрутка суспендится до
+     * конца анимации сама, поэтому опрашивать координаты во время неё не надо —
+     * достаточно короткого устоя после, чтобы подсветка не дрожала на последнем
+     * кадре. Если прокрутка ничего не сдвинула, ждать нечего.
+     *
+     * @return false, если цель так и не появилась: подсвечивать нечего.
+     */
     private suspend fun prepareTarget(key: String, timeoutMillis: Long): Boolean {
+        if (targets.bounds(key) != null && targets.plan(key) == null) return true
         // Экран мог только что смениться: цель появится в реестре не мгновенно.
-        if (!awaitRegistered(key, timeoutMillis)) return false
+        if (!awaitRegistered(key, timeoutMillis)) return targets.bounds(key) != null
         val plan = targets.plan(key)
-        plan?.prepare?.invoke()
-        // Ждём, пока цель окажется в разметке и координаты устоятся: раскрытие
-        // группы и анимации двигают подсветку по несколько кадров.
-        if (!awaitStableBounds(key)) return false
-        plan?.scrollToItem?.invoke()
-        awaitStableBounds(key)
-        centerTarget(key, plan)
-        awaitStableBounds(key)
-        return true
+        if (plan != null) {
+            val prepare = plan.prepare
+            if (prepare != null) {
+                prepare()
+                awaitStableBounds(key, SETTLE_AFTER_PREPARE_TIMEOUT_MILLIS)
+            }
+            val beforeScroll = targets.bounds(key)
+            plan.scrollToItem?.invoke()
+            centerTarget(key, plan)
+            if (targets.bounds(key) != beforeScroll) {
+                awaitStableBounds(key, SETTLE_AFTER_SCROLL_TIMEOUT_MILLIS)
+            }
+        }
+        return targets.bounds(key) != null
     }
 
     /** Ждёт, пока экран зарегистрирует цель или план её показа. */
@@ -286,32 +369,27 @@ class TutorialController(private val scope: CoroutineScope) {
             while (!hurryUp && targets.bounds(key) == null && targets.plan(key) == null) {
                 delay(LAYOUT_POLL_MILLIS)
             }
-            true
+            targets.bounds(key) != null || targets.plan(key) != null
         } ?: false
 
     /**
      * Ждёт устойчивых координат цели: прокрутка, раскрытие блока и переход между
      * экранами двигают цель несколько кадров подряд.
      *
-     * @return false, если цели всё нет — шаг пропускается. Отсчёт ведём
-     *   накопленной паузой, а не часами: ожидание не зависит от системного
-     *   времени и не ломается в тестах.
+     * @return false, если цели всё нет или время вышло. Ожидание ограничено
+     *   явным таймаутом, поэтому вызов не зависит от системного времени и не
+     *   ломается в тестах на виртуальных часах.
      */
-    private suspend fun awaitStableBounds(key: String): Boolean =
-        withTimeoutOrNull(LAYOUT_SETTLE_TIMEOUT_MILLIS) {
+    private suspend fun awaitStableBounds(key: String, timeoutMillis: Long): Boolean =
+        withTimeoutOrNull(timeoutMillis) {
             var previous: Rect? = targets.bounds(key)
             var stableFrames = 0
-            var waitedMillis = 0L
             while (stableFrames < STABLE_FRAMES && !hurryUp) {
                 delay(LAYOUT_POLL_MILLIS)
-                waitedMillis += LAYOUT_POLL_MILLIS
                 val current = targets.bounds(key)
                 when {
                     current == null -> {
-                        // Цель так и не появилась — держать пользователя незачем.
-                        if (waitedMillis >= TARGET_TIMEOUT_MILLIS) {
-                            return@withTimeoutOrNull false
-                        }
+                        // Цель пропала из разметки — держать пользователя незачем.
                         stableFrames = 0
                         previous = null
                     }
@@ -349,15 +427,27 @@ class TutorialController(private val scope: CoroutineScope) {
         val scrollBy = plan?.scrollBy ?: return
         val bounds = targets.bounds(key) ?: return
         if (viewport.height <= 0) return
-        val offset = bounds.center.y - viewport.height / 2f
+        // Середина свободной от панели зоны, а не середина окна: иначе цель
+        // встаёт под панель подсказки.
+        val area = spotlightArea
+        val top = area?.top?.toFloat() ?: 0f
+        val bottom = area?.bottom?.toFloat() ?: viewport.height.toFloat()
+        val center = (top + bottom) / 2f
+        val offset = bounds.center.y - center
         if (abs(offset) < CENTER_TOLERANCE_PX) return
         scrollBy(offset)
     }
-
-    private fun reveal() {
-        isRevealed = true
-    }
 }
+
+/**
+ * Часть окна, свободная от панели подсказки (в пикселях окна).
+ *
+ * @param top верхняя граница свободной зоны: статус-бар или панель подсказки,
+ *   если она пристыкована сверху.
+ * @param bottom нижняя граница свободной зоны: панель подсказки или системная
+ *   навигация.
+ */
+data class TutorialSpotlightArea(val top: Int, val bottom: Int)
 
 /** Пауза между проверками разметки: примерно кадр при 60 Гц. */
 private const val LAYOUT_POLL_MILLIS = 16L
@@ -384,8 +474,17 @@ private const val TARGET_TIMEOUT_MILLIS = 600L
 /** Сколько ждём цель после перехода на другой экран — экран должен разложиться. */
 private const val SCREEN_CHANGE_TIMEOUT_MILLIS = 1500L
 
-/** Верхняя граница ожидания прокрутки и центрирования цели. */
-private const val LAYOUT_SETTLE_TIMEOUT_MILLIS = 800L
+/**
+ * Сколько ждём, пока разметка устоится после раскрытия группы или смены
+ * страницы пейджера. Анимация раскрытия короткая (200–300 мс), дальше — запас.
+ */
+private const val SETTLE_AFTER_PREPARE_TIMEOUT_MILLIS = 400L
+
+/**
+ * Сколько ждём устоя координат после прокрутки. Сама прокрутка уже отработала
+ * (её suspend-вызов дожидается конца анимации), нужен запас на последний кадр.
+ */
+private const val SETTLE_AFTER_SCROLL_TIMEOUT_MILLIS = 300L
 
 /** Меньше этого смещения цель уже считается стоящей по центру (в пикселях). */
 private const val CENTER_TOLERANCE_PX = 24f
