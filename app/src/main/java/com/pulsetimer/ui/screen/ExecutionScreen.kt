@@ -57,7 +57,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -87,13 +87,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -730,7 +733,7 @@ private fun PhaseFullScreen(
                         .size(48.dp)
                         .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.pulseColors.inset)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose)
+                        .clickable(role = Role.Button, onClick = onClose)
                         .tutorialTarget(
                             tutorialTargets,
                             TutorialTargets.EXECUTION_CLOSE
@@ -823,37 +826,27 @@ private fun PhaseFullScreen(
                         tutorialTargets,
                         TutorialTargets.EXECUTION_CONTROLS
                     ),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                // Макет «Тренировка идёт v2»: группа кнопок по центру с зазором
+                // 16 dp, а не растянута по всей ширине — на широком окне кнопки
+                // не разъезжаются к краям.
+                horizontalArrangement = Arrangement.spacedBy(
+                    16.dp,
+                    Alignment.CenterHorizontally
+                ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 48.dp else 56.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.pulseColors.inset)
-                        .clickable(
-                            role = androidx.compose.ui.semantics.Role.Button,
-                            enabled = canGoPrevious,
-                            onClick = onPrevious
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Предыдущий интервал",
-                        tint = if (canGoPrevious) {
-                            MaterialTheme.pulseColors.textPrimary
-                        } else {
-                            MaterialTheme.pulseColors.textSecondary
-                        },
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                IntervalNavButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Предыдущий интервал",
+                    enabled = canGoPrevious,
+                    size = if (compact) 48.dp else 56.dp,
+                    onClick = onPrevious
+                )
 
                 Box(
                     modifier = Modifier
                         .size(if (compact) 64.dp else 72.dp)
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
                         // Одна кнопка — две цели обучения: на паузе обучение «нажимает»
                         // её, чтобы показать остановку отсчёта, а следующим шагом —
@@ -861,7 +854,7 @@ private fun PhaseFullScreen(
                         .tutorialTarget(tutorialTargets, TutorialTargets.EXECUTION_PAUSE)
                         .tutorialTarget(tutorialTargets, TutorialTargets.EXECUTION_RESUME)
                         .clickable(
-                            role = androidx.compose.ui.semantics.Role.Button,
+                            role = Role.Button,
                             onClick = onPauseToggle
                         ),
                     contentAlignment = Alignment.Center
@@ -874,24 +867,12 @@ private fun PhaseFullScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 48.dp else 56.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.pulseColors.inset)
-                        .clickable(
-                            role = androidx.compose.ui.semantics.Role.Button,
-                            onClick = onSkip
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Пропустить",
-                        tint = MaterialTheme.pulseColors.textPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                IntervalNavButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Пропустить интервал",
+                    size = if (compact) 48.dp else 56.dp,
+                    onClick = onSkip
+                )
             }
 
             Text(
@@ -904,6 +885,48 @@ private fun PhaseFullScreen(
                 )
             )
         }
+    }
+}
+
+/**
+ * Боковая кнопка управления интервалом: круг 56 dp (48 dp в компактном
+ * режиме) на подложке `inset` с шевроном 24 dp.
+ *
+ * «Назад» и «Пропустить» рисуются одним семейством шевронов
+ * (`KeyboardArrowLeft` / `KeyboardArrowRight`), поэтому читаются как
+ * симметричная пара перелистывания, как в макете «Тренировка идёт v2».
+ * Недоступная кнопка (на первом интервале) остаётся на месте и не меняет
+ * размер, но глиф переходит на вторичный текст — состояние видно и без
+ * нажатия.
+ */
+@Composable
+private fun IntervalNavButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+    enabled: Boolean = true
+) {
+    val colors = MaterialTheme.pulseColors
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(colors.inset)
+            .clickable(
+                role = Role.Button,
+                enabled = enabled,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) colors.textPrimary else colors.textSecondary,
+            modifier = Modifier.size(24.dp)
+        )
     }
 }
 
