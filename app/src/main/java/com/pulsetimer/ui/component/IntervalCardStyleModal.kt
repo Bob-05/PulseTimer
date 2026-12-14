@@ -224,7 +224,6 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
             ) {
                 PreviewIconButton(
                     icon = Icons.Default.Close,
-                    container = palette.topBarContainer,
                     content = palette.topBarIcon
                 )
                 Text(
@@ -286,18 +285,14 @@ private fun StylePreviewCard(style: IntervalCardStyle) {
     }
 }
 
-/** Кнопка закрытия в мини-шапке предпросмотра. */
+/** Кнопка закрытия в мини-шапке предпросмотра: только крестик, без фона. */
 @Composable
 private fun PreviewIconButton(
     icon: ImageVector,
-    container: Color,
     content: Color
 ) {
     Box(
-        modifier = Modifier
-            .size(24.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(container),
+        modifier = Modifier.size(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -696,7 +691,8 @@ private fun PaletteSwatch(id: String) {
                 .background(
                     Brush.verticalGradient(
                         0f to phase,
-                        0.55f to phase,
+                        0.18f to phase,
+                        0.52f to colors.screenBackground,
                         1f to colors.screenBackground
                     )
                 )

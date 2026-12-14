@@ -86,7 +86,6 @@ data class IntervalCardColors(
 data class IntervalCardPalette(
     val body: IntervalCardColors,
     val card: IntervalCardColors,
-    val topBarContainer: Color,
     val topBarTitle: Color,
     val topBarIcon: Color,
     val controlContainer: Color,
@@ -139,9 +138,8 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
                 progressTrack = phaseColor.copy(alpha = 0.24f),
                 progressFill = phaseColor
             ),
-            topBarContainer = onColor,
             topBarTitle = onColor,
-            topBarIcon = phaseColor,
+            topBarIcon = onColor,
             controlContainer = onColor,
             controlContent = phaseColor,
             pauseContainer = onColor,
@@ -154,9 +152,8 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
         INTERVAL_CARD_PALETTE_LEGACY_FLAT -> IntervalCardPalette(
             body = onPhaseBody,
             card = standardBody,
-            topBarContainer = onColor,
             topBarTitle = onColor,
-            topBarIcon = phaseColor,
+            topBarIcon = onColor,
             controlContainer = colors.inset,
             controlContent = colors.textPrimary,
             pauseContainer = MaterialTheme.colorScheme.primary,
@@ -168,7 +165,6 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
         else -> IntervalCardPalette(
             body = standardBody,
             card = standardBody,
-            topBarContainer = colors.inset,
             topBarTitle = colors.textPrimary,
             topBarIcon = colors.textSecondary,
             controlContainer = colors.inset,
@@ -208,7 +204,8 @@ fun IntervalCardPaletteBackground(
                 .background(
                     Brush.verticalGradient(
                         0f to phaseColor,
-                        0.55f to phaseColor,
+                        0.18f to phaseColor,
+                        0.52f to colors.screenBackground,
                         1f to colors.screenBackground
                     )
                 )

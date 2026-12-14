@@ -792,7 +792,6 @@ private fun PhaseFullScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .background(palette.topBarContainer)
                         .clickable(role = Role.Button, onClick = onClose)
                         .tutorialTarget(
                             tutorialTargets,
