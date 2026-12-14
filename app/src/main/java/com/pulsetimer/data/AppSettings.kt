@@ -44,7 +44,13 @@ data class AppSettings(
      * и передать туда событие напрямую нечем. Заодно из «Настроек» сбрасываются
      * флаги «пройдено» у всех экранов — обучение показывается заново целиком.
      */
-    val tutorialRequested: Boolean = false
+    val tutorialRequested: Boolean = false,
+    /**
+     * Пользователь уже открывал страницу поддержки разработчика из приложения.
+     * Кнопка на экране завершения тренировки после этого не повторяется, а
+     * строка в настройках остаётся доступной всегда.
+     */
+    val supportLinkOpened: Boolean = false
 )
 
 /**
@@ -159,6 +165,7 @@ object AppSettingsStore {
                 putBoolean("editorTutorialCompleted", updated.editorTutorialCompleted)
                 putBoolean("executionTutorialCompleted", updated.executionTutorialCompleted)
                 putBoolean("tutorialRequested", updated.tutorialRequested)
+                putBoolean("supportLinkOpened", updated.supportLinkOpened)
             }
             mutableSettings.value = updated.copy(
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
@@ -191,6 +198,7 @@ object AppSettingsStore {
         settingsTutorialCompleted = prefs.getBoolean("settingsTutorialCompleted", false),
         editorTutorialCompleted = prefs.getBoolean("editorTutorialCompleted", false),
         executionTutorialCompleted = prefs.getBoolean("executionTutorialCompleted", false),
-        tutorialRequested = prefs.getBoolean("tutorialRequested", false)
+        tutorialRequested = prefs.getBoolean("tutorialRequested", false),
+        supportLinkOpened = prefs.getBoolean("supportLinkOpened", false)
     )
 }

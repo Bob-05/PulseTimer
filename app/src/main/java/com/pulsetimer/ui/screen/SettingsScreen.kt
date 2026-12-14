@@ -80,6 +80,7 @@ import com.pulsetimer.ui.tutorial.TutorialTargets
 import com.pulsetimer.ui.tutorial.TutorialTrigger
 import com.pulsetimer.ui.tutorial.lazyListScrollPlan
 import com.pulsetimer.ui.tutorial.tutorialTarget
+import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.util.releasePersistedUri
 import com.pulsetimer.viewmodel.BackupUiState
 import com.pulsetimer.viewmodel.TimerViewModel
@@ -323,6 +324,17 @@ fun SettingsScreen(
         }
         releaseDraftUris()
         onBack()
+    }
+
+    /** Открывает страницу поддержки в браузере; при неудаче подсказывает, что делать. */
+    fun openSupport() {
+        if (!context.openSupportPage()) {
+            Toast.makeText(
+                context,
+                "Не удалось открыть ссылку. Проверьте, что на устройстве есть браузер.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     // Системный «Назад» — это отмена черновика, а не только popBackStack:
@@ -919,6 +931,16 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    // Черновик настроек открытие ссылки не трогает: пользователь
+                    // возвращается из браузера в тот же экран с теми же правками.
+                    PulseRow(
+                        title = "Поддержать разработчика",
+                        subtitle = "Добровольно · откроется страница CloudTips в браузере",
+                        onClick = ::openSupport,
+                        trailing = {
+                            SettingsAction(text = "Поддержать", onClick = ::openSupport)
+                        }
+                    )
                 }
             }
             item {

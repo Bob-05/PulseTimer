@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.util.LruCache
 import android.util.Log
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -121,6 +122,7 @@ import com.pulsetimer.ui.tutorial.tutorialTarget
 import com.pulsetimer.ui.util.ExecutionMode
 import com.pulsetimer.ui.util.formatShortTimestamp
 import com.pulsetimer.ui.util.resolveExecutionMode
+import com.pulsetimer.util.openSupportPage
 import com.pulsetimer.viewmodel.TimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -135,6 +137,7 @@ fun ExecutionScreen(
     onFinish: () -> Unit,
     onOpenHistory: () -> Unit = onFinish
 ) {
+    val context = LocalContext.current
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
     val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
@@ -285,7 +288,22 @@ fun ExecutionScreen(
             totalIntervals = timerState.totalIntervals,
             onRepeat = { viewModel.startTimer(templateId, templateName) },
             onHistory = onOpenHistory,
-            onHome = onFinish
+            onHome = onFinish,
+            // Ссылка на поддержку показывается, пока пользователь ни разу не
+            // открывал страницу CloudTips с экрана завершения: дальше она
+            // остаётся только в настройках и не повторяется после тренировки.
+            showSupport = !settings.supportLinkOpened,
+            onSupport = {
+                if (context.openSupportPage()) {
+                    AppSettingsStore.update { it.copy(supportLinkOpened = true) }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Не удалось открыть ссылку. Проверьте, что на устройстве есть браузер.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         )
         return
     }
@@ -418,7 +436,9 @@ private fun CompletionScreen(
     totalIntervals: Int,
     onRepeat: () -> Unit,
     onHistory: () -> Unit,
-    onHome: () -> Unit
+    onHome: () -> Unit,
+    showSupport: Boolean,
+    onSupport: () -> Unit
 ) {
     val colors = MaterialTheme.pulseColors
     val accent = colors.mint
@@ -543,6 +563,15 @@ private fun CompletionScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
+            }
+            if (showSupport) {
+                TextButton(onClick = onSupport) {
+                    Text(
+                        text = "Поддержать разработчика",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
             }
         }
     }
