@@ -135,7 +135,7 @@ app/src/main/java/com/pulsetimer/
 │   │   ├── PulseTimerModal.kt           # Каркас bottom sheet: ручка, футер, back
 │   │   ├── SessionDetailSheet.kt        # Лист деталей тренировки из истории
 │   │   ├── SignalPreviewPlayer.kt       # Превью сигналов в настройках
-│   │   ├── WorkoutIconGrid.kt           # Сетка 10 значков тренировки
+│   │   ├── WorkoutIconGrid.kt           # Сетка значков тренировки
 │   │   └── WorkoutSettingsSheet.kt      # Настройки тренировки
 │   ├── navigation/Screen.kt
 │   ├── screen/                        # LegalConsent, LegalDocument, LaunchAnimation,
