@@ -23,13 +23,12 @@ keystore.properties
 .externalNativeBuild
 .cxx
 local.properties
-# Скиллы агента (.agents/skills): локальные инструкции, в репозиторий не коммитим.
-/.agents/skills/
+# Локальные агентские скиллы, инструкции и рабочие документы — не коммитим.
+/.agents/
+/.github/skills/
+/.github/copilot-instructions.md
+/docs/
 # Личный MCP-конфиг VS Code (абсолютные локальные пути, порты) — не коммитим.
 /.vscode/mcp.json
 /.mcp.json
-# Локальный промпт для переноса утверждённого дизайна в код — личный, не коммитим.
-/docs/prompt-apply-approved-design.md
-# Отладочный вывод локального MCP-моста (порты, ошибки) — не коммитим.
-/design/.*.txt
 
