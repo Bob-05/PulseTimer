@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -119,6 +120,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Высота шапки без системных инсетов: логотип и две кнопки по 48. */
 private val HEADER_HEIGHT = 80.dp
@@ -140,6 +142,17 @@ private val PAGER_DOT_SIZE = 8.dp
 
 /** «Стоп» на карточке активной тренировки. */
 private val STOP_BUTTON_WIDTH = 120.dp
+
+/**
+ * Сколько карточка ждёт сигнал «прокрутили к ней» перед анимацией появления.
+ *
+ * Сигнал приходит после прокрутки пейджера к только что добавленной карточке.
+ * Он может потеряться: при быстром добавлении подряд `StateFlow` перетирает
+ * id, а неудачный скролл обрывает коллектор. Без ограничения карточка
+ * осталась бы прозрачной до перезапуска приложения, поэтому по таймауту
+ * показываем её без ожидания прокрутки.
+ */
+private const val ENTRY_ANIMATION_SIGNAL_TIMEOUT_MILLIS = 2_000L
 
 /**
  * Как лента интервалов участвует в раскладке карточки.
@@ -350,6 +363,13 @@ private fun MainScreenContent(
         }
     }
 
+    // `templates` — параметр композиции, а эффект с ключом Unit не
+    // перезапускается: замыкание держало бы первый снимок списка (при старте
+    // он пустой), индекс новой карточки не нашёлся бы никогда, и карточка
+    // оставалась бы прозрачной до перезапуска приложения. rememberUpdatedState
+    // отдаёт эффекту актуальный список, не перезапуская подписку.
+    val currentTemplates by rememberUpdatedState(templates)
+
     // Последовательная оркестрация: дождаться появления шаблона
     // в СКОМПОНОВАННОМ списке → дать pager-у measure/layout, чтобы
     // его внутренний currentPage отразил сохранение визуальной позиции
@@ -359,7 +379,7 @@ private fun MainScreenContent(
         viewModel.recentlyAddedTemplateId
             .filterNotNull()
             .collect { newId ->
-                val index = snapshotFlow { templates.indexOfFirst { it.id == newId } }
+                val index = snapshotFlow { currentTemplates.indexOfFirst { it.id == newId } }
                     .filter { it >= 0 }
                     .first()
                 delay(50L)
@@ -514,8 +534,15 @@ private fun MainScreenContent(
 
                         LaunchedEffect(template.id) {
                             if (!isNewlyAdded) return@LaunchedEffect
-                            snapshotFlow { readyToAnimateId }
-                                .first { it == template.id }
+                            // Сигнал «прокрутили к карточке» может не прийти:
+                            // при быстром добавлении подряд StateFlow перетирает
+                            // id, а неудачный скролл обрывает коллектор. Карточка
+                            // не должна оставаться прозрачной до перезапуска —
+                            // по таймауту показываем её без ожидания прокрутки.
+                            withTimeoutOrNull(ENTRY_ANIMATION_SIGNAL_TIMEOUT_MILLIS) {
+                                snapshotFlow { readyToAnimateId }
+                                    .first { it == template.id }
+                            }
                             coroutineScope {
                                 launch {
                                     entryScale.animateTo(
