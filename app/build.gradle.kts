@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Room экспортирует схему в app/schemas: по ней проверяются миграции и
+// следующие изменения схемы опираются на зафиксированную версию.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // Копируем юридические документы из корня репозитория в сгенерированный
 // assets-каталог. В самом репозитории дубликаты не храним.
 //
@@ -47,8 +53,8 @@ android {
         applicationId = "com.bahtiarazizov.pulsetimer"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
