@@ -324,11 +324,18 @@ private fun MainScreenContent(
             }
         )
     }
+    // `templates` — параметр композиции, а эффекты и запомненные лямбды не
+    // перезапускаются: замыкания держали бы первый снимок списка (при старте
+    // он пустой). Тогда карточка новой тренировки не находилась бы, а шаги
+    // обучения «Изменить интервалы» и «СТАРТ» нажимали бы пустоту.
+    // rememberUpdatedState отдаёт актуальный список в момент вызова.
+    val currentTemplates by rememberUpdatedState(templates)
+
     // Карты целей обучения неизменны по смыслу: их читает только корутина
-    // обучения, а лямбды внутри работают с `remember`-состояниями экрана
-    // (`templates`, `intervalsTemplate`) и читают их уже в момент вызова.
-    // Без remember карты пересоздавались на каждой рекомпозиции, а
-    // `TutorialScreenTargets` перерегистрировал их через `SideEffect`.
+    // обучения, а лямбды внутри читают `currentTemplates` и `intervalsTemplate`
+    // уже в момент вызова. Без remember карты пересоздавались на каждой
+    // рекомпозиции, а `TutorialScreenTargets` перерегистрировал их через
+    // `SideEffect`.
     val tutorialPlans = remember(firstCardPlan) {
         mapOf(
             TutorialTargets.CARD to firstCardPlan,
@@ -345,13 +352,13 @@ private fun MainScreenContent(
             mapOf(
                 TutorialTargets.SETTINGS_ICON to onSettingsClick,
                 TutorialTargets.CARD_EDIT to {
-                    templates.firstOrNull()?.let { template -> intervalsTemplate = template }
+                    currentTemplates.firstOrNull()?.let { template -> intervalsTemplate = template }
                 },
                 // Страница пейджера читается в момент действия, а не в
                 // композиции: иначе смена `currentPage` во время свайпа
                 // рекомпозировала бы весь экран.
                 TutorialTargets.START to {
-                    templates.getOrNull(pagerState.currentPage)?.let(startTemplate)
+                    currentTemplates.getOrNull(pagerState.currentPage)?.let(startTemplate)
                 }
             )
         }
@@ -362,13 +369,6 @@ private fun MainScreenContent(
             pagerState.animateScrollToPage(templates.size - 1)
         }
     }
-
-    // `templates` — параметр композиции, а эффект с ключом Unit не
-    // перезапускается: замыкание держало бы первый снимок списка (при старте
-    // он пустой), индекс новой карточки не нашёлся бы никогда, и карточка
-    // оставалась бы прозрачной до перезапуска приложения. rememberUpdatedState
-    // отдаёт эффекту актуальный список, не перезапуская подписку.
-    val currentTemplates by rememberUpdatedState(templates)
 
     // Последовательная оркестрация: дождаться появления шаблона
     // в СКОМПОНОВАННОМ списке → дать pager-у measure/layout, чтобы

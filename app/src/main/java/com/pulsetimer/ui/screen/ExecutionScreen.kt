@@ -143,6 +143,11 @@ fun ExecutionScreen(
     val context = LocalContext.current
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val settings by AppSettingsStore.settings.collectAsStateWithLifecycle()
+    // История читается с самого старта, а не только на экране завершения:
+    // к финишу строка сессии уже в снимке, и итоги не мигают нулями, пока
+    // подписка догружается. Room перезапрашивает таблицу только при её
+    // изменении (старт, итог интервала, финализация), а не на каждом тике.
+    val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
     // Следующий интервал нужен подсказке «Далее» в центре экрана: сервис
     // отдаёт только текущий, а список читается из базы по шаблону.
     val intervals by viewModel.intervalsForTemplate(templateId)
@@ -299,9 +304,6 @@ fun ExecutionScreen(
     }
 
     if (isFinished) {
-        // История нужна только на экране завершения: подписка на всю таблицу
-        // сессий во время отсчёта — лишний наблюдатель Room на каждом тике.
-        val sessionLogs by viewModel.sessionLogs.collectAsStateWithLifecycle()
         CompletionScreen(
             templateName = timerState.templateName.ifEmpty { templateName },
             log = sessionLogs.firstOrNull { log -> log.templateId == templateId },
