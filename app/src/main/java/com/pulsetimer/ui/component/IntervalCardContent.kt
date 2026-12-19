@@ -104,11 +104,11 @@ data class IntervalCardPalette(
  * Для `SOLID` контраст считается по яркости цвета фазы: на светлой фазе
  * (мята, золото) текст тёмный, на тёмной (ягода, фиолет) — белый.
  *
- * `LEGACY_GRADIENT` — старый вид с градиентом от цвета фазы к фону: таймер и
- * название интервала стоят уже на фоне, поэтому их цвет постоянный (светлый в
- * тёмной теме, тёмный в светлой) и не мигает при чередовании фаз. `LEGACY_FLAT`
- * кладёт тело прямо на сплошной цвет фазы, поэтому там контраст по-прежнему
- * зависит от яркости фазы.
+ * `LEGACY_GRADIENT` — старый вид с градиентом от цвета фазы к фону: таймер,
+ * название интервала, название тренировки и крестик выхода получают постоянный
+ * цвет (светлый в тёмной теме, тёмный в светлой) и не мигают при чередовании
+ * фаз. `LEGACY_FLAT` кладёт тело прямо на сплошной цвет фазы, поэтому там
+ * контраст по-прежнему зависит от яркости фазы.
  */
 @Composable
 fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): IntervalCardPalette {
@@ -169,8 +169,8 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
         INTERVAL_CARD_PALETTE_LEGACY_GRADIENT -> IntervalCardPalette(
             body = legacyGradientBody,
             card = standardBody,
-            topBarTitle = onColor,
-            topBarIcon = onColor,
+            topBarTitle = onBackground,
+            topBarIcon = onBackground,
             controlContainer = colors.inset,
             controlContent = colors.textPrimary,
             pauseContainer = MaterialTheme.colorScheme.primary,
