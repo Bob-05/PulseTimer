@@ -31,4 +31,7 @@ local.properties
 # Личный MCP-конфиг VS Code (абсолютные локальные пути, порты) — не коммитим.
 /.vscode/mcp.json
 /.mcp.json
+# Исходники тестов: лежат локально, в репозиторий не попадают.
+/app/src/test/
+/app/src/androidTest/
 
