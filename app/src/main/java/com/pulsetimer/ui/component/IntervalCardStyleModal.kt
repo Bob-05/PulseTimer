@@ -1,5 +1,6 @@
 package com.pulsetimer.ui.component
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,6 +85,7 @@ fun IntervalCardStyleModal(
     onDeleteCustom: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val applied = remember(selectedId, customStyles) {
         IntervalCardStyles.find(selectedId, customStyles)
     }
@@ -102,9 +105,12 @@ fun IntervalCardStyleModal(
             customStyles.firstOrNull { style -> style.id == draftSource.id } ?: draftSource
         }
     }
+    // Выбор плитки сразу делает стиль активным: «Применить» нужна только для
+    // сохранения правок своего стиля и появляется лишь при изменениях.
     val selectDraft: (IntervalCardStyle) -> Unit = { style ->
         draft = style
         draftSource = style
+        onSelect(style.id)
     }
     val openRename: () -> Unit = { renameDialogOpen = true }
 
@@ -146,6 +152,11 @@ fun IntervalCardStyleModal(
                             onSelect(draft.id)
                         } else {
                             onSaveCustom(draft)
+                            Toast.makeText(
+                                context,
+                                "Стиль сохранён",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     },
                     onCreate = { createDialogOpen = true },
@@ -179,6 +190,7 @@ fun IntervalCardStyleModal(
                 onSaveCustom(saved)
                 draft = saved
                 draftSource = saved
+                Toast.makeText(context, "Стиль создан", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { createDialogOpen = false }
         )
@@ -786,8 +798,8 @@ private fun PaletteSwatch(id: String) {
 }
 
 /**
- * Кнопки конструктора: «Применить» сохраняет черновик (свой стиль — на месте,
- * встроенный — просто выбирает), «Создать новый» делает копию с именем,
+ * Кнопки конструктора: «Применить» появляется только при изменениях своего
+ * стиля и сохраняет его на месте, «Создать новый» делает копию с именем,
  * «Переименовать» меняет имя своего стиля в черновике.
  */
 @Composable
@@ -802,17 +814,18 @@ private fun StyleActions(
 ) {
     val colors = MaterialTheme.pulseColors
     val dirty = draft != source
-    // Встроенный стиль менять нельзя: «Применить» доступна, пока он совпадает
-    // с пресетом; изменённый пресет сохраняется только копией.
-    val canApply = !draft.builtIn || !dirty
+    // Встроенный стиль менять нельзя: кнопка нужна только для правок своего
+    // стиля и исчезает, как только черновик совпал с сохранённой версией.
+    val canApply = dirty && !draft.builtIn
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PulsePrimaryButton(
-            text = "Применить",
-            onClick = onApply,
-            enabled = canApply,
-            modifier = Modifier.fillMaxWidth(),
-            height = 52.dp
-        )
+        if (canApply) {
+            PulsePrimaryButton(
+                text = "Применить",
+                onClick = onApply,
+                modifier = Modifier.fillMaxWidth(),
+                height = 52.dp
+            )
+        }
         PulseOutlinedButton(
             text = "Создать новый",
             onClick = onCreate,
