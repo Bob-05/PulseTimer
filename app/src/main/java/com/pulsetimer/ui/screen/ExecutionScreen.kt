@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -25,9 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -98,6 +95,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.INTERVAL_ANIMATION_FADE
+import com.pulsetimer.data.INTERVAL_ANIMATION_ZOOM
 import com.pulsetimer.data.IntervalCardStyle
 import com.pulsetimer.data.IntervalCardStyles
 import com.pulsetimer.ui.component.ExoVideoBackground
@@ -454,6 +453,9 @@ fun ExecutionScreen(
                     phaseTransition(settings.intervalAnimation, direction)
                 },
                 modifier = Modifier.fillMaxSize(),
+                // Переход запускается только по смене номера интервала: правка
+                // названия или цвета той же фазы не должна гонять весь экран.
+                contentKey = { phase -> phase.index },
                 label = "phase_transition"
             ) { phase ->
                 PhaseFullScreen(
@@ -633,77 +635,38 @@ private data class PhaseKey(
     val colorHex: String
 )
 
+/**
+ * Переход между фазами тренировки: три уникальных типа вместо девяти.
+ *
+ * `SLIDE` (по умолчанию) — сдвиг по направлению перелистывания с коротким
+ * затуханием; `FADE` — спокойная смена без движения; `ZOOM` — мягкий масштаб
+ * с затуханием. Длительности 160–240 мс: переход успевает закончиться до
+ * следующего тика отсчёта и не читается как задержка. Оба экрана занимают всю
+ * область, поэтому размер в переходе не меняется и лишней раскладки нет.
+ */
 private fun phaseTransition(animation: String, direction: Int): ContentTransform {
-    val slideSpec = tween<IntOffset>(
-        durationMillis = 380,
-        easing = FastOutSlowInEasing
-    )
-    val fadeSpec = tween<Float>(
-        durationMillis = 300,
-        easing = FastOutSlowInEasing
-    )
-    return when (animation) {
-        "FADE" -> fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec)
-        "ZOOM" -> (
-                fadeIn(fadeSpec) + scaleIn(tween(420), initialScale = 0.86f)
-                ) togetherWith (
-                fadeOut(fadeSpec) + scaleOut(tween(420), targetScale = 1.14f)
-                )
-        "GLIDE" -> (
-                slideInVertically(slideSpec, initialOffsetY = { h -> h * direction }) + fadeIn(fadeSpec)
-                ) togetherWith (
-                slideOutVertically(slideSpec, targetOffsetY = { h -> -h * direction }) + fadeOut(fadeSpec)
-                )
-        "DEPTH" -> (
-                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction / 3 }) +
-                        fadeIn(fadeSpec) +
-                        scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.78f)
-                ) togetherWith (
-                slideOutHorizontally(slideSpec, targetOffsetX = { w -> -w * direction / 3 }) +
-                        fadeOut(fadeSpec) +
-                        scaleOut(tween(420, easing = FastOutSlowInEasing), targetScale = 1.12f)
-                )
-        "SPRING_UP" -> {
-            val spec: FiniteAnimationSpec<IntOffset> = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
+    val enterSlide = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
+    val exitSlide = tween<IntOffset>(durationMillis = 200, easing = FastOutSlowInEasing)
+    val enterFade = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
+    val exitFade = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
+    val transform = when (animation) {
+        INTERVAL_ANIMATION_FADE -> fadeIn(enterFade) togetherWith fadeOut(exitFade)
+        INTERVAL_ANIMATION_ZOOM -> (
+            fadeIn(enterFade) +
+                scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.9f)
+            ) togetherWith (
+            fadeOut(exitFade) +
+                scaleOut(tween(160, easing = FastOutSlowInEasing), targetScale = 1.06f)
             )
-            slideInVertically(spec, initialOffsetY = { h -> h * direction }) togetherWith
-                    slideOutVertically(spec, targetOffsetY = { h -> -h * direction })
-        }
-        "BOUNCE" -> {
-            val spec: FiniteAnimationSpec<IntOffset> = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-            slideInHorizontally(spec, initialOffsetX = { w -> w * direction }) togetherWith
-                    slideOutHorizontally(spec, targetOffsetX = { w -> -w * direction })
-        }
-        "PARALLAX" -> (
-                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction / 2 }) +
-                        fadeIn(fadeSpec) +
-                        scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.92f)
-                ) togetherWith (
-                slideOutHorizontally(slideSpec, targetOffsetX = { w -> -w * direction / 3 }) +
-                        fadeOut(fadeSpec) +
-                        scaleOut(tween(420, easing = FastOutSlowInEasing), targetScale = 1.04f)
-                )
-        "CARD" -> (
-                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction }) +
-                        fadeIn(fadeSpec) +
-                        scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.9f)
-                ) togetherWith (
-                scaleOut(tween(380, easing = FastOutSlowInEasing), targetScale = 0.92f) +
-                        fadeOut(tween(380, easing = FastOutSlowInEasing))
-                )
         else -> (
-                slideInHorizontally(slideSpec, initialOffsetX = { w -> w * direction }) +
-                        scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.94f)
-                ) togetherWith (
-                slideOutHorizontally(slideSpec, targetOffsetX = { w -> -w * direction }) +
-                        scaleOut(tween(380, easing = FastOutSlowInEasing), targetScale = 0.94f)
-                )
+            slideInHorizontally(enterSlide, initialOffsetX = { w -> w * direction }) +
+                fadeIn(enterFade)
+            ) togetherWith (
+            slideOutHorizontally(exitSlide, targetOffsetX = { w -> -w * direction }) +
+                fadeOut(exitFade)
+            )
     }
+    return transform
 }
 
 @Composable

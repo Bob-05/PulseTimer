@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.pulsetimer.data.INTERVAL_CARD_ALIGN_CENTER
 import com.pulsetimer.data.INTERVAL_CARD_ALIGN_START
 import com.pulsetimer.data.INTERVAL_CARD_LAYOUT_CARD
+import com.pulsetimer.data.INTERVAL_CARD_STYLE_DEFAULT
 import com.pulsetimer.data.INTERVAL_CARD_LAYOUT_STANDARD
 import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_FLAT
 import com.pulsetimer.data.INTERVAL_CARD_PALETTE_LEGACY_GRADIENT
@@ -69,8 +69,10 @@ import com.pulsetimer.ui.theme.pulseColors
  * Модальное окно выбора и настройки стиля карточек интервала.
  *
  * Сверху — живой предпросмотр на образцовых данных, ниже — готовые стили,
- * редактор элементов и свои стили. Встроенные стили не изменяются: правка
- * создаёт копию, поэтому пресеты остаются предсказуемыми.
+ * редактор элементов и свои стили. Выбор плитки загружает стиль в черновик,
+ * а сохраняется черновик явно: «Применить» сохраняет свой стиль на месте (или
+ * выбирает встроенный), «Создать новый» делает копию с новым именем.
+ * Встроенные стили не изменяются, поэтому пресеты остаются предсказуемыми.
  */
 @Composable
 fun IntervalCardStyleModal(
@@ -81,17 +83,30 @@ fun IntervalCardStyleModal(
     onDeleteCustom: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val allStyles = remember(customStyles) { IntervalCardStyles.all(customStyles) }
-    val selected = remember(selectedId, allStyles) {
+    val applied = remember(selectedId, customStyles) {
         IntervalCardStyles.find(selectedId, customStyles)
     }
-    var draft by remember(selectedId, customStyles) { mutableStateOf(selected) }
-    var nameDialogOpen by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(applied) }
+    var draftSource by remember { mutableStateOf(applied) }
+    var createDialogOpen by remember { mutableStateOf(false) }
+    var renameDialogOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<IntervalCardStyle?>(null) }
 
-    // Выбранный стиль мог измениться снаружи (например, его удалили) —
-    // черновик обязан следовать за актуальным выбором.
-    LaunchedEffect(selected) { draft = selected }
+    // Сохранённая версия основы: после «Применить» список своих стилей
+    // обновляется, и черновик считается несохранённым только при реальных
+    // отличиях от сохранённого стиля.
+    val sourceStyle = remember(draftSource, customStyles) {
+        if (draftSource.builtIn) {
+            draftSource
+        } else {
+            customStyles.firstOrNull { style -> style.id == draftSource.id } ?: draftSource
+        }
+    }
+    val selectDraft: (IntervalCardStyle) -> Unit = { style ->
+        draft = style
+        draftSource = style
+    }
+    val openRename: () -> Unit = { renameDialogOpen = true }
 
     PulseTimerModal(
         title = "Стиль карточек",
@@ -114,12 +129,9 @@ fun IntervalCardStyleModal(
             item { StyleSectionLabel("Готовые стили") }
             item {
                 StyleGrid(
-                    styles = allStyles,
-                    selectedId = selectedId,
-                    onSelect = { style ->
-                        draft = style
-                        onSelect(style.id)
-                    }
+                    styles = IntervalCardStyles.builtIn,
+                    selectedId = draftSource.id,
+                    onSelect = selectDraft
                 )
             }
             item { StyleSectionLabel("Настройка") }
@@ -127,9 +139,18 @@ fun IntervalCardStyleModal(
             item {
                 StyleActions(
                     draft = draft,
-                    selected = selected,
-                    onSave = { nameDialogOpen = true },
-                    onReset = { draft = selected }
+                    source = sourceStyle,
+                    canCreate = customStyles.size < IntervalCardStyles.MAX_CUSTOM_STYLES,
+                    onApply = {
+                        if (draft.builtIn) {
+                            onSelect(draft.id)
+                        } else {
+                            onSaveCustom(draft)
+                        }
+                    },
+                    onCreate = { createDialogOpen = true },
+                    onRename = if (draft.builtIn) null else openRename,
+                    onReset = { draft = sourceStyle }
                 )
             }
             if (customStyles.isNotEmpty()) {
@@ -137,11 +158,8 @@ fun IntervalCardStyleModal(
                 items(customStyles, key = { style -> style.id }) { style ->
                     CustomStyleRow(
                         style = style,
-                        selected = style.id == selectedId,
-                        onSelect = {
-                            draft = style
-                            onSelect(style.id)
-                        },
+                        selected = style.id == draftSource.id,
+                        onSelect = { selectDraft(style) },
                         onDelete = { pendingDelete = style }
                     )
                 }
@@ -149,21 +167,34 @@ fun IntervalCardStyleModal(
         }
     }
 
-    if (nameDialogOpen) {
+    if (createDialogOpen) {
         StyleNameDialog(
+            title = "Новый стиль",
+            message = "Стиль сохранится в настройках и появится в списке.",
+            confirmLabel = "Создать",
             initialName = if (draft.builtIn) "Мой стиль" else draft.name,
-            isEditing = !draft.builtIn,
             onConfirm = { name ->
-                val saved = if (draft.builtIn) {
-                    IntervalCardStyles.duplicate(draft, name, customStyles)
-                } else {
-                    draft.copy(name = IntervalCardStyles.sanitizeName(name))
-                }
-                nameDialogOpen = false
+                val saved = IntervalCardStyles.duplicate(draft, name, customStyles)
+                createDialogOpen = false
                 onSaveCustom(saved)
                 draft = saved
+                draftSource = saved
             },
-            onDismiss = { nameDialogOpen = false }
+            onDismiss = { createDialogOpen = false }
+        )
+    }
+
+    if (renameDialogOpen && !draft.builtIn) {
+        StyleNameDialog(
+            title = "Переименовать стиль",
+            message = "Новое имя применится после нажатия «Применить».",
+            confirmLabel = "Переименовать",
+            initialName = draft.name,
+            onConfirm = { name ->
+                renameDialogOpen = false
+                draft = draft.copy(name = IntervalCardStyles.sanitizeName(name))
+            },
+            onDismiss = { renameDialogOpen = false }
         )
     }
 
@@ -176,6 +207,14 @@ fun IntervalCardStyleModal(
             destructive = true,
             onConfirm = {
                 pendingDelete = null
+                if (draftSource.id == style.id) {
+                    val fallback = IntervalCardStyles.find(
+                        INTERVAL_CARD_STYLE_DEFAULT,
+                        customStyles
+                    )
+                    draft = fallback
+                    draftSource = fallback
+                }
                 onDeleteCustom(style.id)
             },
             onDismissRequest = { pendingDelete = null }
@@ -338,7 +377,7 @@ private fun StyleSectionLabel(text: String) {
     )
 }
 
-/** Сетка готовых и своих стилей по две плитки в ряд. */
+/** Сетка готовых стилей по две плитки в ряд. */
 @Composable
 private fun StyleGrid(
     styles: List<IntervalCardStyle>,
@@ -746,23 +785,63 @@ private fun PaletteSwatch(id: String) {
     }
 }
 
-/** Кнопки сохранения и сброса черновика стиля. */
+/**
+ * Кнопки конструктора: «Применить» сохраняет черновик (свой стиль — на месте,
+ * встроенный — просто выбирает), «Создать новый» делает копию с именем,
+ * «Переименовать» меняет имя своего стиля в черновике.
+ */
 @Composable
 private fun StyleActions(
     draft: IntervalCardStyle,
-    selected: IntervalCardStyle,
-    onSave: () -> Unit,
+    source: IntervalCardStyle,
+    canCreate: Boolean,
+    onApply: () -> Unit,
+    onCreate: () -> Unit,
+    onRename: (() -> Unit)?,
     onReset: () -> Unit
 ) {
-    val changed = draft != selected
+    val colors = MaterialTheme.pulseColors
+    val dirty = draft != source
+    // Встроенный стиль менять нельзя: «Применить» доступна, пока он совпадает
+    // с пресетом; изменённый пресет сохраняется только копией.
+    val canApply = !draft.builtIn || !dirty
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PulsePrimaryButton(
-            text = if (draft.builtIn) "Сохранить как свой стиль" else "Сохранить изменения",
-            onClick = onSave,
+            text = "Применить",
+            onClick = onApply,
+            enabled = canApply,
             modifier = Modifier.fillMaxWidth(),
             height = 52.dp
         )
-        if (changed) {
+        PulseOutlinedButton(
+            text = "Создать новый",
+            onClick = onCreate,
+            enabled = canCreate,
+            modifier = Modifier.fillMaxWidth(),
+            height = 52.dp
+        )
+        if (draft.builtIn && dirty) {
+            Text(
+                text = "Встроенный стиль изменить нельзя — сохраните копию кнопкой «Создать новый».",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+        }
+        if (!canCreate) {
+            Text(
+                text = "Достигнут лимит своих стилей (${IntervalCardStyles.MAX_CUSTOM_STYLES}).",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+        }
+        if (onRename != null) {
+            PulseTextButton(
+                text = "Переименовать",
+                onClick = onRename,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (dirty) {
             PulseTextButton(
                 text = "Сбросить настройки",
                 onClick = onReset,
@@ -830,19 +909,21 @@ private fun CustomStyleRow(
     }
 }
 
-/** Диалог имени своего стиля: создание копии или переименование. */
+/** Диалог имени стиля: создание копии или переименование черновика. */
 @Composable
 private fun StyleNameDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
     initialName: String,
-    isEditing: Boolean,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
     PulseDialog(
-        title = if (isEditing) "Название стиля" else "Новый стиль",
-        message = "Стиль сохранится в настройках и появится в списке.",
-        confirmLabel = "Сохранить",
+        title = title,
+        message = message,
+        confirmLabel = confirmLabel,
         onConfirm = { onConfirm(name) },
         onDismissRequest = onDismiss,
         content = {

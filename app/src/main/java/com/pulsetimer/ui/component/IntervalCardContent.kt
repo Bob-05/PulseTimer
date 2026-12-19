@@ -1,6 +1,7 @@
 package com.pulsetimer.ui.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,8 +102,13 @@ data class IntervalCardPalette(
  * Подбирает цвета под палитру стиля.
  *
  * Для `SOLID` контраст считается по яркости цвета фазы: на светлой фазе
- * (мята, золото) текст тёмный, на тёмной (ягода, фиолет) — белый. Для
- * `LEGACY_*` верх и тело лежат на цвете фазы, а кнопки внизу — на графите.
+ * (мята, золото) текст тёмный, на тёмной (ягода, фиолет) — белый.
+ *
+ * `LEGACY_GRADIENT` — старый вид с градиентом от цвета фазы к фону: таймер
+ * стоит уже на фоне, поэтому его цвет постоянный (светлый в тёмной теме,
+ * тёмный в светлой) и не мигает при чередовании фаз. `LEGACY_FLAT` кладёт
+ * тело прямо на сплошной цвет фазы, поэтому там контраст по-прежнему зависит
+ * от яркости фазы.
  */
 @Composable
 fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): IntervalCardPalette {
@@ -110,6 +116,11 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
     val tone = colors.intervalTone(phaseColorHex)
     val phaseColor = colors.intervalColor(phaseColorHex)
     val onColor = if (phaseColor.luminance() > 0.5f) {
+        colors.onPhaseLight
+    } else {
+        colors.onPhaseDark
+    }
+    val onBackground = if (colors.screenBackground.luminance() > 0.5f) {
         colors.onPhaseLight
     } else {
         colors.onPhaseDark
@@ -127,6 +138,12 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
         secondaryContent = onColor.copy(alpha = 0.72f),
         progressTrack = onColor.copy(alpha = 0.24f),
         progressFill = onColor
+    )
+    val legacyGradientBody = onPhaseBody.copy(
+        content = onBackground,
+        secondaryContent = onBackground.copy(alpha = 0.72f),
+        progressTrack = onBackground.copy(alpha = 0.24f),
+        progressFill = onBackground
     )
     return when (style.palette) {
         INTERVAL_CARD_PALETTE_SOLID -> IntervalCardPalette(
@@ -148,7 +165,19 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
             cardSurface = onColor,
             cardBorder = onColor
         )
-        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT,
+        INTERVAL_CARD_PALETTE_LEGACY_GRADIENT -> IntervalCardPalette(
+            body = legacyGradientBody,
+            card = standardBody,
+            topBarTitle = onColor,
+            topBarIcon = onColor,
+            controlContainer = colors.inset,
+            controlContent = colors.textPrimary,
+            pauseContainer = MaterialTheme.colorScheme.primary,
+            pauseContent = MaterialTheme.colorScheme.onPrimary,
+            hintContent = colors.textSecondary,
+            cardSurface = colors.card,
+            cardBorder = colors.border
+        )
         INTERVAL_CARD_PALETTE_LEGACY_FLAT -> IntervalCardPalette(
             body = onPhaseBody,
             card = standardBody,
@@ -184,6 +213,11 @@ fun intervalCardPalette(style: IntervalCardStyle, phaseColorHex: String): Interv
  * `LEGACY_GRADIENT` — осознанное исключение из запрета на градиенты: это
  * воспроизведение старого вида экрана тренировки. `LEGACY_FLAT` даёт тот же
  * двухцветный силуэт без градиента.
+ *
+ * Цвет фазы на фоне меняется через `animateColorAsState`, когда анимации
+ * включены: иначе фон перекрашивался мгновенно, а карточка ещё ехала в
+ * переходе — стык читался как рывок. При системном reduced motion и
+ * выключенных анимациях цвет меняется сразу.
  */
 @Composable
 fun IntervalCardPaletteBackground(
@@ -193,7 +227,17 @@ fun IntervalCardPaletteBackground(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.pulseColors
-    val phaseColor = colors.intervalColor(phaseColorHex)
+    val targetPhaseColor = colors.intervalColor(phaseColorHex)
+    val phaseColor = if (animatedBackgrounds) {
+        val animated by animateColorAsState(
+            targetValue = targetPhaseColor,
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            label = "phase_background_color"
+        )
+        animated
+    } else {
+        targetPhaseColor
+    }
     when (style.palette) {
         INTERVAL_CARD_PALETTE_SOLID -> Box(
             modifier = modifier.fillMaxSize().background(phaseColor)

@@ -26,7 +26,8 @@ data class AppSettings(
      */
     val autoSaveEnabled: Boolean = true,
     val animatedBackgrounds: Boolean = true,
-    val intervalAnimation: String = "SLIDE",
+    /** Тип перехода между интервалами: [INTERVAL_ANIMATION_SLIDE], [INTERVAL_ANIMATION_FADE] или [INTERVAL_ANIMATION_ZOOM]. */
+    val intervalAnimation: String = INTERVAL_ANIMATION_SLIDE,
     /** Стиль карточки интервала на экране идущей тренировки. */
     val intervalCardStyle: String = INTERVAL_CARD_STYLE_DEFAULT,
     /** Свои стили карточек в JSON; разбор — в [IntervalCardStyles]. */
@@ -82,6 +83,24 @@ fun normalizeTheme(raw: String?): String = when (raw?.uppercase()) {
     else -> THEME_DARK
 }
 
+/** Значения ключа `intervalAnimation`: три уникальных перехода между фазами. */
+const val INTERVAL_ANIMATION_SLIDE = "SLIDE"
+const val INTERVAL_ANIMATION_FADE = "FADE"
+const val INTERVAL_ANIMATION_ZOOM = "ZOOM"
+
+/**
+ * Приводит значение ключа `intervalAnimation` к поддерживаемому переходу.
+ *
+ * Прежние сборки хранили девять типов; удалённые (`GLIDE`, `BOUNCE`, `DEPTH`,
+ * `SPRING_UP`, `PARALLAX`, `CARD`) и неизвестные значения заменяются на слайд,
+ * чтобы после обновления подпись в настройках совпадала с реальным переходом.
+ */
+fun normalizeIntervalAnimation(raw: String?): String = when (raw?.uppercase()) {
+    INTERVAL_ANIMATION_FADE -> INTERVAL_ANIMATION_FADE
+    INTERVAL_ANIMATION_ZOOM -> INTERVAL_ANIMATION_ZOOM
+    else -> INTERVAL_ANIMATION_SLIDE
+}
+
 object AppSettingsStore {
     private const val PREFERENCES_NAME = "pulse_timer_settings"
     private val lock = Any()
@@ -128,6 +147,7 @@ object AppSettingsStore {
             // Нормализуем до записи: в файл и в состояние должно уходить одно
             // и то же значение, иначе после перезапуска режим «переключится».
             val theme = normalizeTheme(updated.theme)
+            val intervalAnimation = normalizeIntervalAnimation(updated.intervalAnimation)
             val customCardStyles = IntervalCardStyles.decodeCustom(updated.customIntervalCardStyles)
             val cardStyle = IntervalCardStyles.normalizeId(
                 updated.intervalCardStyle,
@@ -149,7 +169,7 @@ object AppSettingsStore {
                 putString("theme", theme)
                 putBoolean("autoSaveEnabled", updated.autoSaveEnabled)
                 putBoolean("animatedBackgrounds", updated.animatedBackgrounds)
-                putString("intervalAnimation", updated.intervalAnimation)
+                putString("intervalAnimation", intervalAnimation)
                 putString("intervalCardStyle", cardStyle)
                 putString("customIntervalCardStyles", customCardStylesJson)
                 putBoolean("videoLoopEnabled", updated.videoLoopEnabled)
@@ -168,6 +188,7 @@ object AppSettingsStore {
                 soundVolume = updated.soundVolume.coerceIn(0f, 1f),
                 customSignalStartMs = updated.customSignalStartMs.coerceAtLeast(0),
                 theme = theme,
+                intervalAnimation = intervalAnimation,
                 intervalCardStyle = cardStyle,
                 customIntervalCardStyles = customCardStylesJson
             )
@@ -190,7 +211,9 @@ object AppSettingsStore {
             theme = normalizeTheme(prefs.getString("theme", THEME_DARK)),
             autoSaveEnabled = prefs.getBoolean("autoSaveEnabled", true),
             animatedBackgrounds = prefs.getBoolean("animatedBackgrounds", true),
-            intervalAnimation = prefs.getString("intervalAnimation", "SLIDE") ?: "SLIDE",
+            intervalAnimation = normalizeIntervalAnimation(
+                prefs.getString("intervalAnimation", INTERVAL_ANIMATION_SLIDE)
+            ),
             intervalCardStyle = IntervalCardStyles.normalizeId(
                 prefs.getString("intervalCardStyle", INTERVAL_CARD_STYLE_DEFAULT),
                 customCardStyles

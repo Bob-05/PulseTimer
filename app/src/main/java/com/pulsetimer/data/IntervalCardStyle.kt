@@ -261,6 +261,24 @@ object IntervalCardStyles {
         return "custom_${max + 1}"
     }
 
+    /**
+     * Сохраняет свой стиль в списке: существующий обновляется на месте (порядок
+     * не меняется), новый добавляется в конец с учётом лимита. Раньше правка
+     * удаляла запись и дописывала её в конец, из-за чего стиль «переезжал» и
+     * выглядел как только что созданный.
+     */
+    fun upsert(
+        existing: List<IntervalCardStyle>,
+        style: IntervalCardStyle
+    ): List<IntervalCardStyle> {
+        val index = existing.indexOfFirst { item -> item.id == style.id }
+        return if (index >= 0) {
+            existing.toMutableList().also { list -> list[index] = style }
+        } else {
+            (existing + style).take(MAX_CUSTOM_STYLES)
+        }
+    }
+
     /** Копия стиля с новым id и именем — основа для «своего» стиля. */
     fun duplicate(
         style: IntervalCardStyle,

@@ -69,6 +69,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pulsetimer.data.AppSettings
 import com.pulsetimer.data.AppSettingsStore
+import com.pulsetimer.data.INTERVAL_ANIMATION_FADE
+import com.pulsetimer.data.INTERVAL_ANIMATION_SLIDE
+import com.pulsetimer.data.INTERVAL_ANIMATION_ZOOM
 import com.pulsetimer.data.INTERVAL_CARD_STYLE_DEFAULT
 import com.pulsetimer.data.IntervalCardStyles
 import com.pulsetimer.data.THEME_DARK
@@ -184,17 +187,15 @@ private val VIBRATION_OPTIONS = listOf(
     "EXTREME" to "Экстремальный"
 )
 
-/** Семь переходов между интервалами из макетов. */
+/**
+ * Три перехода между интервалами: сдвиг по направлению свайпа, спокойное
+ * затухание и мягкий масштаб. Остальные прежние типы дублировали эти три или
+ * были декоративными пружинами, которые тормозили смену фазы.
+ */
 private val INTERVAL_ANIMATION_OPTIONS = listOf(
-    "SLIDE" to "Слайд",
-    "FADE" to "Затухание",
-    "ZOOM" to "Масштаб",
-    "GLIDE" to "Скольжение",
-    "BOUNCE" to "Отскок",
-    "DEPTH" to "Глубина",
-    "SPRING_UP" to "Пружинный подъём",
-    "PARALLAX" to "Параллакс",
-    "CARD" to "Колода"
+    INTERVAL_ANIMATION_SLIDE to "Слайд",
+    INTERVAL_ANIMATION_FADE to "Затухание",
+    INTERVAL_ANIMATION_ZOOM to "Масштаб"
 )
 
 /** Подпись строки сигнала: выбранный тон и наличие своего файла. */
@@ -880,7 +881,13 @@ fun SettingsScreen(
                         PulseRow(
                             title = "Смена интервала",
                             subtitle = animationLabel(settings.intervalAnimation) +
-                                " · ${INTERVAL_ANIMATION_OPTIONS.size} вариантов",
+                                " · ${INTERVAL_ANIMATION_OPTIONS.size} " +
+                                pluralRu(
+                                    INTERVAL_ANIMATION_OPTIONS.size,
+                                    "вариант",
+                                    "варианта",
+                                    "вариантов"
+                                ),
                             onClick = { animationMenuOpen = true },
                             trailing = {
                                 SettingsAction(
@@ -918,7 +925,13 @@ fun SettingsScreen(
                     PulseRow(
                         title = "Стиль карточек интервала",
                         subtitle = "${currentCardStyle.name} · " +
-                            "${IntervalCardStyles.builtIn.size + customCardStyles.size} вариантов",
+                            (IntervalCardStyles.builtIn.size + customCardStyles.size) + " " +
+                            pluralRu(
+                                IntervalCardStyles.builtIn.size + customCardStyles.size,
+                                "вариант",
+                                "варианта",
+                                "вариантов"
+                            ),
                         onClick = { cardStyleModalOpen = true },
                         trailing = {
                             SettingsAction(
@@ -1158,7 +1171,7 @@ fun SettingsScreen(
                 applyChange(settings.copy(intervalCardStyle = id))
             },
             onSaveCustom = { style ->
-                val updated = customCardStyles.filterNot { it.id == style.id } + style
+                val updated = IntervalCardStyles.upsert(customCardStyles, style)
                 applyChange(
                     settings.copy(
                         customIntervalCardStyles = IntervalCardStyles.encodeCustom(updated),
